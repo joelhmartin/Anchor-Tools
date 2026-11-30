@@ -24,6 +24,9 @@ Usage:
 
 == Changelog ==
 
+= 3.50.3 =
+* Account portal: order cards now show what was bought (the product name, plus "+ N more" for multi-item orders) above the order number, instead of only the number. The order drawer title shows the name too. "1 items" now reads "1 item".
+
 = 3.50.2 =
 * Popups: a fly-in no longer disappears when another popup is closed or when the visitor clicks elsewhere on the page. It closes only from its own X (or Escape when no other popup is open). Before, closing an opt-in popup also closed the fly-in beside it, so visitors never saw it.
 

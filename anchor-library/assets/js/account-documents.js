@@ -150,12 +150,12 @@ jQuery(function ($) {
         $orders.html(items.map(o => `
             <div class="aap__orderCard" data-aap-order="${o.id}">
                 <div class="aap__orderTop">
-                    <div class="aap__orderNo">#${esc(o.number)}</div>
+                    <div class="aap__orderNo">${o.title ? esc(o.title) : `#${esc(o.number)}`}</div>
                     <div class="aap__orderStatus">${esc(o.statusLabel || o.status)}</div>
                 </div>
                 <div class="aap__orderMeta">
-                    <div>${esc(o.date)}</div>
-                    <div>${o.totalHtml} • ${esc(o.items)} items</div>
+                    <div>${o.title ? `Order #${esc(o.number)} • ` : ''}${esc(o.date)}</div>
+                    <div>${o.totalHtml} • ${esc(o.items)} ${Number(o.items) === 1 ? 'item' : 'items'}</div>
                 </div>
                 <button type="button" class="afm__btn afm__btn--secondary aap__orderBtn">
                     <span class="dashicons dashicons-visibility" aria-hidden="true"></span>
@@ -207,7 +207,7 @@ jQuery(function ($) {
                 return;
             }
             const o = res.data.order;
-            $orderDrawerTitle.text(`#${o.number}`);
+            $orderDrawerTitle.text(o.title ? `${o.title} (#${o.number})` : `#${o.number}`);
             $orderMeta.html(`
                 <div class="afm__metaRow"><div class="afm__metaKey">Status</div><div class="afm__metaVal">${esc(o.statusLabel)}</div></div>
                 <div class="afm__metaRow"><div class="afm__metaKey">Date</div><div class="afm__metaVal">${esc(o.date)}</div></div>

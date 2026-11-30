@@ -54,10 +54,25 @@ class Account {
 				'total' => $order->get_total(),
 				'totalHtml' => \function_exists('wc_price') ? \wc_price($order->get_total(), ['currency' => $order->get_currency()]) : (string) $order->get_total(),
 				'items' => (int) $order->get_item_count(),
+				'title' => self::order_title($order),
 			];
 		}
 
 		Http::success(['orders' => $out, 'page' => $page]);
+	}
+
+	/**
+	 * What the order was for, as the customer would name it: the first product line, plus
+	 * "+ N more" when there are others. Empty when the order has no product lines.
+	 */
+	private static function order_title($order): string {
+		$names = [];
+		foreach ($order->get_items() as $item) {
+			if (\is_a($item, 'WC_Order_Item_Product')) $names[] = \wp_strip_all_tags((string) $item->get_name());
+		}
+		if (!$names) return '';
+		$more = \count($names) - 1;
+		return $more > 0 ? \sprintf('%s + %d more', $names[0], $more) : $names[0];
 	}
 
 	public static function ajax_ap_order() {
@@ -95,6 +110,7 @@ class Account {
 				'date' => $order->get_date_created() ? $order->get_date_created()->date_i18n(\get_option('date_format')) : '',
 				'totalHtml' => \function_exists('wc_price') ? \wc_price($order->get_total(), ['currency' => $order->get_currency()]) : (string) $order->get_total(),
 				'paymentMethod' => (string) $order->get_payment_method_title(),
+				'title' => self::order_title($order),
 			],
 			'items' => $items,
 		]);

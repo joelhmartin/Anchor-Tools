@@ -77,6 +77,8 @@
 .aap__orderNo {
   font-weight: 900;
   letter-spacing: -0.02em;
+  min-width: 0;
+  line-height: 1.3;
 }
 
 .aap__orderStatus {
@@ -89,6 +91,7 @@
 
 .aap__orderMeta {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 10px;
   color: var(--afm-muted);

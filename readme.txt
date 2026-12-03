@@ -24,6 +24,9 @@ Usage:
 
 == Changelog ==
 
+= 3.50.5 =
+* Anchor Blocks: new "Load CSS early (above the fold)" setting per block. Ticked blocks have their CSS printed in the page <head> (on pages whose content contains them) instead of the footer, so a hero or banner at the top of the page no longer loads unstyled and jumps into place (layout shift). Off by default; existing blocks are unchanged.
+
 = 3.50.4 =
 * Emails: the shared email layout (Announcements, Agreements notices) no longer draws a coloured bar across the top. The header is the logo, centred above a thin divider, and with no logo set it uses the site logo from the Customizer.
 * Announcements > Settings: the logo is uploaded or picked from the media library instead of typed as a URL. The Brand color field is gone (it only coloured the removed bar).

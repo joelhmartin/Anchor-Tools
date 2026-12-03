@@ -2,7 +2,7 @@
 /**
  * The branded, table-based email layout every Anchor Tools email can share: a 600px
  * card on a tinted background, a logo header, body, footer. Ported from the events
- * module's default shell. No coloured rule across the top: the logo is the header.
+ * module's default shell. No coloured rule across the top: the header is the logo, centred, over a hairline divider.
  *
  * @package AnchorTools
  */
@@ -33,7 +33,7 @@ class Anchor_Email_Shell {
 			? '<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;">' . esc_html( $args['preheader'] ) . '</div>'
 			: '';
 		$logo      = '' !== $logo_url
-			? '<tr><td style="padding:28px 32px 4px;"><img src="' . esc_url( $logo_url ) . '" alt="' . esc_attr( wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ) ) . '" width="200" style="display:block;max-width:200px;width:100%;height:auto;border:0;" /></td></tr>'
+			? '<tr><td align="center" style="padding:28px 32px 24px;text-align:center;border-bottom:1px solid #eeeeee;"><img src="' . esc_url( $logo_url ) . '" alt="' . esc_attr( wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ) ) . '" width="200" style="display:block;margin:0 auto;max-width:200px;width:100%;height:auto;border:0;" /></td></tr>'
 			: '';
 
 		return '<!DOCTYPE html><html><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>' . esc_html( $args['title'] ) . '</title></head>'

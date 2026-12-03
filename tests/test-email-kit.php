@@ -74,6 +74,8 @@ class Test_Email_Kit extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Quick note', $html );
 		$this->assertStringNotContainsString( 'border-top:4px', $html );
 		$this->assertStringContainsString( 'https://x.com/logo.png', $html );
+		$this->assertStringContainsString( 'align="center"', $html );
+		$this->assertStringContainsString( 'border-bottom:1px solid #eeeeee', $html );
 		$this->assertStringContainsString( '</body>', $html );
 	}
 

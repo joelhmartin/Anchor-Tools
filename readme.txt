@@ -25,7 +25,7 @@ Usage:
 == Changelog ==
 
 = 3.50.4 =
-* Emails: the shared email layout (Announcements, Agreements notices) no longer draws a coloured bar across the top. The logo is the header, and with no logo set it uses the site logo from the Customizer.
+* Emails: the shared email layout (Announcements, Agreements notices) no longer draws a coloured bar across the top. The header is the logo, centred above a thin divider, and with no logo set it uses the site logo from the Customizer.
 * Announcements > Settings: the logo is uploaded or picked from the media library instead of typed as a URL. The Brand color field is gone (it only coloured the removed bar).
 * Announcements: "Send now" confirms on the button itself (first click shows "Click again to send to N people", second click sends) instead of a browser pop-up.
 

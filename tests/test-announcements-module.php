@@ -75,4 +75,15 @@ class Test_Announcements_Module extends Anchor_Announcements_TestCase {
 		$autoload = $wpdb->get_var( $wpdb->prepare( "SELECT autoload FROM {$wpdb->options} WHERE option_name = %s", Settings::OPTION ) );
 		$this->assertContains( $autoload, [ 'no', 'off' ] ); // 'off' on WP 6.6+
 	}
+
+	public function test_an_uploaded_logo_wins_and_a_non_image_is_refused() {
+		$img = self::factory()->attachment->create( [ 'post_mime_type' => 'image/png', 'file' => 'logo.png' ] );
+		$doc = self::factory()->attachment->create( [ 'post_mime_type' => 'application/pdf', 'file' => 'x.pdf' ] );
+		$this->assertSame( 0, Settings::save( [ 'logo_id' => $doc ] )['logo_id'] );
+		$saved = Settings::save( [ 'logo_id' => (string) $img, 'logo_url' => 'https://x.com/old.png' ] );
+		$this->assertSame( $img, $saved['logo_id'] );
+		$this->assertSame( '', $saved['logo_url'] );
+		$this->assertSame( wp_get_attachment_image_url( $img, 'full' ), Settings::get()['logo_url'] );
+		$this->assertSame( 'https://x.com/old.png', Settings::save( [ 'logo_url' => 'https://x.com/old.png' ] )['logo_url'] );
+	}
 }

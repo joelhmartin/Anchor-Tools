@@ -239,27 +239,42 @@
       });
     });
 
+    // Two-click confirm on the button itself (no native dialog): the first click counts
+    // the audience and arms it as "Click again to send to N people"; a second click within
+    // a few seconds sends. Letting it lapse puts the label back.
+    var armTimer = null;
+    function disarm($btn) {
+      clearTimeout(armTimer);
+      $btn.removeData('armed').text($btn.data('label'));
+    }
     $('#aa-send-now').on('click', function (e) {
       var $btn = $(this);
       if ($btn.data('confirmed')) { return; }
       e.preventDefault();
-      previewAudience().then(function (count) {
-        if (count && window.confirm(fmt(t.confirmSend, count))) {
-          var form = $btn.closest('form')[0];
-          syncBuilders();
-          if (form.requestSubmit) {
-            // Never leave a stray aa_action input behind: a blocked submit must not turn a later Save into a send.
-            if (!form.checkValidity()) { form.reportValidity(); return; }
-            $btn.data('confirmed', true);
-            // The button is the submitter, so it carries aa_action=send_now itself.
-            form.requestSubmit($btn[0]);
-            $btn.data('confirmed', false);
-          } else {
-            $('<input type="hidden" name="aa_action" value="send_now"/>').appendTo(form);
-            form.submit();
-          }
+      if (!$btn.data('label')) { $btn.data('label', $btn.text()); }
+      if ($btn.data('armed')) {
+        disarm($btn);
+        var form = $btn.closest('form')[0];
+        syncBuilders();
+        if (form.requestSubmit) {
+          // Never leave a stray aa_action input behind: a blocked submit must not turn a later Save into a send.
+          if (!form.checkValidity()) { form.reportValidity(); return; }
+          $btn.data('confirmed', true).prop('disabled', false).text(t.sending || $btn.data('label'));
+          // The button is the submitter, so it carries aa_action=send_now itself.
+          form.requestSubmit($btn[0]);
+          $btn.data('confirmed', false);
+        } else {
+          $('<input type="hidden" name="aa_action" value="send_now"/>').appendTo(form);
+          form.submit();
         }
-      });
+        return;
+      }
+      $btn.text('…');
+      previewAudience().then(function (count) {
+        if (!count) { disarm($btn); return; }
+        $btn.data('armed', true).text(fmt(t.confirmSend, count));
+        armTimer = setTimeout(function () { disarm($btn); }, 6000);
+      }, function () { disarm($btn); });
     });
   });
 })(jQuery);

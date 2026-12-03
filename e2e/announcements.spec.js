@@ -87,14 +87,17 @@ test('compose, preview audience, test send, send, report', async ({ page: settin
   await page.click('#aa-test-send');
   await expect(page.locator('#aa-test-result')).toContainText('Test sent');
 
+  // Send now never opens a native dialog: it confirms on the button itself.
   let dialogs = 0;
-  page.on('dialog', (d) => { dialogs += 1; d.accept(); });
+  page.on('dialog', (d) => { dialogs += 1; d.dismiss(); });
 
   // A blocked Send now must not leave a stray aa_action behind: a later Save draft stays a save.
   await page.evaluate(() => document.querySelector('#aa-test-email').setCustomValidity('blocked'));
   await page.click('#aa-send-now');
-  await expect.poll(() => dialogs).toBe(1); // the confirm was accepted, then validation blocked the submit
+  await expect(page.locator('#aa-send-now')).toHaveText('Click again to send to 2 people'); // armed, nothing sent
+  await page.click('#aa-send-now'); // confirmed, then validation blocks the submit
   await page.waitForTimeout(500);
+  expect(dialogs).toBe(0);
   await page.evaluate(() => document.querySelector('#aa-test-email').setCustomValidity(''));
   await Promise.all([
     page.waitForURL(/post\.php\?post=\d+/),
@@ -105,8 +108,9 @@ test('compose, preview audience, test send, send, report', async ({ page: settin
   const draftUrl = page.url();
   await page.close();
   page = await context.newPage();
-  page.on('dialog', (d) => d.accept());
   await page.goto(draftUrl);
+  await page.click('#aa-send-now');
+  await expect(page.locator('#aa-send-now')).toHaveText('Click again to send to 2 people');
   await page.click('#aa-send-now');
   await expect(page.locator('.notice-success', { hasText: 'Sending to 2 people' })).toBeVisible();
 

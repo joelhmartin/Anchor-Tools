@@ -14,13 +14,35 @@ final class SettingsPage {
 
 	public const SLUG = 'anchor-announcements-settings';
 
+	/** @var string Admin page hook, from add_submenu_page(). */
+	private $hook = '';
+
 	public function __construct() {
 		\add_action( 'admin_menu', [ $this, 'menu' ] );
 		\add_action( 'admin_post_anchor_announcements_settings', [ $this, 'save' ] );
+		\add_action( 'admin_enqueue_scripts', [ $this, 'assets' ] );
+	}
+
+	/** The media library picker for the logo, on this page only. */
+	public function assets( string $hook ): void {
+		if ( '' === $this->hook || $this->hook !== $hook ) {
+			return;
+		}
+		\wp_enqueue_media();
+		\wp_enqueue_script( 'anchor-announcements-settings', \Anchor_Asset_Loader::url( 'anchor-announcements/assets/settings.js' ), [ 'jquery' ], Module::VERSION, true );
+		\wp_localize_script(
+			'anchor-announcements-settings',
+			'ANCHOR_AA_SETTINGS',
+			[
+				'title'  => \__( 'Email logo', 'anchor-schema' ),
+				'button' => \__( 'Use this logo', 'anchor-schema' ),
+				'change' => \__( 'Change logo', 'anchor-schema' ),
+			]
+		);
 	}
 
 	public function menu(): void {
-		\add_submenu_page( 'edit.php?post_type=' . PT::CPT, \__( 'Announcement settings', 'anchor-schema' ), \__( 'Settings', 'anchor-schema' ), Module::CAP, self::SLUG, [ $this, 'render' ] );
+		$this->hook = (string) \add_submenu_page( 'edit.php?post_type=' . PT::CPT, \__( 'Announcement settings', 'anchor-schema' ), \__( 'Settings', 'anchor-schema' ), Module::CAP, self::SLUG, [ $this, 'render' ] );
 	}
 
 	public function save(): void {
@@ -42,8 +64,6 @@ final class SettingsPage {
 			'from_name'   => [ \__( 'From name', 'anchor-schema' ), 'text', '' ],
 			'from_email'  => [ \__( 'From email', 'anchor-schema' ), 'email', \__( 'Leave empty to use the site default. Must be an address your mail provider can send as.', 'anchor-schema' ) ],
 			'reply_to'    => [ \__( 'Reply-to', 'anchor-schema' ), 'email', '' ],
-			'brand_color' => [ \__( 'Brand color', 'anchor-schema' ), 'text', \__( 'Hex, e.g. #1a4f48.', 'anchor-schema' ) ],
-			'logo_url'    => [ \__( 'Logo URL', 'anchor-schema' ), 'url', '' ],
 			'batch_size'  => [ \__( 'Emails per minute', 'anchor-schema' ), 'number', \__( '1 to 500. Keep within your mail provider\'s rate limit.', 'anchor-schema' ) ],
 		];
 		?>
@@ -65,6 +85,7 @@ final class SettingsPage {
 							</td>
 						</tr>
 					<?php endforeach; ?>
+					<?php $this->render_logo_row( $s ); ?>
 					<tr>
 						<th scope="row"><label for="aa-footer_address"><?php \esc_html_e( 'Mailing address (required)', 'anchor-schema' ); ?></label></th>
 						<td>
@@ -76,6 +97,37 @@ final class SettingsPage {
 				<?php \submit_button(); ?>
 			</form>
 		</div>
+		<?php
+	}
+
+	/** Logo: an image from the media library, shown at the top of every announcement. */
+	private function render_logo_row( array $s ): void {
+		$url      = (string) $s['logo_url'];
+		$fallback = \Anchor_Email_Shell::default_logo_url();
+		?>
+		<tr>
+			<th scope="row"><?php \esc_html_e( 'Logo', 'anchor-schema' ); ?></th>
+			<td>
+				<div id="aa-logo-field">
+					<input type="hidden" id="aa-logo_id" name="settings[logo_id]" value="<?php echo \esc_attr( (string) (int) $s['logo_id'] ); ?>" />
+					<input type="hidden" id="aa-logo_url" name="settings[logo_url]" value="<?php echo (int) $s['logo_id'] ? '' : \esc_attr( $url ); ?>" />
+					<p id="aa-logo-preview" style="margin:0 0 8px;<?php echo '' === $url ? 'display:none;' : ''; ?>">
+						<img src="<?php echo \esc_url( $url ); ?>" alt="" style="max-width:200px;height:auto;display:block;background:#fff;border:1px solid #dcdcde;padding:8px;" />
+					</p>
+					<button type="button" class="button" id="aa-logo-choose"><?php '' === $url ? \esc_html_e( 'Upload or choose logo', 'anchor-schema' ) : \esc_html_e( 'Change logo', 'anchor-schema' ); ?></button>
+					<button type="button" class="button-link button-link-delete" id="aa-logo-remove" style="margin-left:8px;<?php echo '' === $url ? 'display:none;' : ''; ?>"><?php \esc_html_e( 'Remove', 'anchor-schema' ); ?></button>
+					<p class="description">
+						<?php
+						if ( '' !== $fallback ) {
+							\esc_html_e( 'Shown at the top of every announcement, up to 200px wide. With none chosen, the site logo is used.', 'anchor-schema' );
+						} else {
+							\esc_html_e( 'Shown at the top of every announcement, up to 200px wide. A PNG with a transparent or white background works best.', 'anchor-schema' );
+						}
+						?>
+					</p>
+				</div>
+			</td>
+		</tr>
 		<?php
 	}
 }

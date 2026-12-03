@@ -24,6 +24,11 @@ Usage:
 
 == Changelog ==
 
+= 3.50.4 =
+* Emails: the shared email layout (Announcements, Agreements notices) no longer draws a coloured bar across the top. The header is the logo, centred above a thin divider, and with no logo set it uses the site logo from the Customizer.
+* Announcements > Settings: the logo is uploaded or picked from the media library instead of typed as a URL. The Brand color field is gone (it only coloured the removed bar).
+* Announcements: "Send now" confirms on the button itself (first click shows "Click again to send to N people", second click sends) instead of a browser pop-up.
+
 = 3.50.3 =
 * Account portal: order cards now show what was bought (the product name, plus "+ N more" for multi-item orders) above the order number, instead of only the number. The order drawer title shows the name too. "1 items" now reads "1 item".
 

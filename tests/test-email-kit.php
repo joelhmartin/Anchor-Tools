@@ -72,9 +72,25 @@ class Test_Email_Kit extends WP_UnitTestCase {
 		$this->assertStringContainsString( '<p>Body text</p>', $html );
 		$this->assertStringContainsString( '123 Main St', $html );
 		$this->assertStringContainsString( 'Quick note', $html );
-		$this->assertStringContainsString( '#123456', $html );
+		$this->assertStringNotContainsString( 'border-top:4px', $html );
 		$this->assertStringContainsString( 'https://x.com/logo.png', $html );
+		$this->assertStringContainsString( 'align="center"', $html );
+		$this->assertStringContainsString( 'border-bottom:1px solid #eeeeee', $html );
 		$this->assertStringContainsString( '</body>', $html );
+	}
+
+	public function test_shell_falls_back_to_the_site_logo() {
+		$filter = static function () { return 'https://x.com/site-logo.png'; };
+		add_filter( 'anchor_email_default_logo_url', $filter );
+		$html = Anchor_Email_Shell::render( [ 'body' => 'x' ] );
+		remove_filter( 'anchor_email_default_logo_url', $filter );
+		$this->assertStringContainsString( 'https://x.com/site-logo.png', $html );
+		$this->assertStringContainsString( 'https://x.com/logo.png', Anchor_Email_Shell::render( [ 'body' => 'x', 'logo_url' => 'https://x.com/logo.png' ] ) );
+	}
+
+	public function test_shell_without_any_logo_has_no_header_row() {
+		$html = Anchor_Email_Shell::render( [ 'body' => 'x' ] );
+		$this->assertStringNotContainsString( '<img', $html );
 	}
 
 	public function test_shell_rejects_a_bad_brand_color() {

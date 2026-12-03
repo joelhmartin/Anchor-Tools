@@ -59,7 +59,7 @@ class Test_Announcements_Render extends Anchor_Announcements_TestCase {
 		$this->assertStringContainsString( 'anchor_aa=o', $out['html'] );
 		$this->assertStringContainsString( '1 Main St<br />', $out['html'] );
 		$this->assertStringContainsString( 'anchor_aa=u', $out['html'] );
-		$this->assertStringContainsString( '#112233', $out['html'] );
+		$this->assertStringNotContainsString( 'border-top:4px', $out['html'] );
 	}
 
 	public function test_untracked_render_keeps_original_links_and_has_no_pixel() {

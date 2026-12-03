@@ -18,6 +18,7 @@ class Anchor_Blocks_Module {
     private $queued       = [];   // id => ['css' => string, 'js' => string]
     private $instances    = [];   // id => int (placement counter)
     private $printed_base = false;
+    private $head_printed = [];   // id => true (CSS already printed in <head>; the footer skips it)
     private $rendering    = [];   // id => true (recursion guard for nested embeds)
 
     public function __construct() {
@@ -26,6 +27,7 @@ class Anchor_Blocks_Module {
         add_action( 'add_meta_boxes',       [ $this, 'add_metaboxes' ] );
         add_action( 'save_post',            [ $this, 'save_meta' ] );
         add_action( 'admin_enqueue_scripts',[ $this, 'admin_assets' ] );
+        add_action( 'wp_head',              [ $this, 'print_head_css' ], 20 );
         add_action( 'wp_footer',            [ $this, 'print_footer_assets' ], 20 );
 
         add_shortcode( 'anchor_block', [ $this, 'shortcode_render' ] );
@@ -68,6 +70,7 @@ class Anchor_Blocks_Module {
             'css'              => '',
             'js'               => '',
             'full_width'       => '',
+            'css_head'         => '',
             'preview_css_urls' => '',
         ];
         $meta = [];
@@ -142,6 +145,12 @@ class Anchor_Blocks_Module {
             </label>
             <p class="description">Wraps output edge-to-edge (100vw). Leave off for inline elements like a button.</p>
 
+            <label>
+                <input type="checkbox" name="ab_css_head" value="1" <?php checked( $m['css_head'], '1' ); ?>>
+                Load CSS early (above the fold)
+            </label>
+            <p class="description">Prints this block's CSS in the page &lt;head&gt; instead of the footer, on pages whose content contains the block. Tick it for blocks at the top of a page (heroes, banners) so they don't load unstyled and jump (layout shift). Leave it off for everything else.</p>
+
             <label for="ab_preview_css_urls">Preview stylesheets (extra)</label>
             <textarea id="ab_preview_css_urls" name="ab_preview_css_urls" rows="4" placeholder="https://example.com/css/global.css"><?php echo esc_textarea( $m['preview_css_urls'] ); ?></textarea>
             <p class="description">One URL per line. Loaded in this block's preview only (in addition to the harvested site CSS and any site-wide defaults set in Settings &gt; Anchor Tools &gt; Preview).</p>
@@ -166,6 +175,7 @@ class Anchor_Blocks_Module {
         }
 
         update_post_meta( $post_id, 'ab_full_width', isset( $_POST['ab_full_width'] ) ? '1' : '' );
+        update_post_meta( $post_id, 'ab_css_head', isset( $_POST['ab_css_head'] ) ? '1' : '' );
 
         $urls = isset( $_POST['ab_preview_css_urls'] ) ? (string) $_POST['ab_preview_css_urls'] : '';
         $clean = [];
@@ -188,6 +198,45 @@ class Anchor_Blocks_Module {
             wp_enqueue_script( 'ab-admin', Anchor_Asset_Loader::url( 'anchor-blocks/assets/admin.js' ), [ 'jquery', 'anchor-monaco', 'anchor-preview' ], (string) filemtime( $adir . 'admin.js' ), true );
         }
     }
+    /**
+     * CSS of "Load CSS early" blocks, in <head>. Blocks render during the content, after <head> has been sent, so
+     * the page's content is scanned for [anchor_block] references up front. Only singular views are scanned; a
+     * block placed elsewhere (a widget, a theme template) keeps footer CSS.
+     */
+    public function print_head_css() {
+        if ( ! is_singular() ) { return; }
+        $content = (string) get_post_field( 'post_content', get_queried_object_id() );
+        if ( false === strpos( $content, '[anchor_block' ) ) { return; }
+        foreach ( $this->head_css_blocks( $content ) as $id => $css ) {
+            echo "<style id=\"anchor-block-css-{$id}\">\n/* Anchor Block {$id} (head) */\n" . $css . "\n</style>\n";
+            $this->head_printed[ $id ] = true;
+        }
+    }
+
+    /**
+     * id => CSS for each published block referenced in $content that has "Load CSS early" ticked and some CSS.
+     *
+     * @param string $content Raw post content.
+     * @return array<int,string>
+     */
+    public function head_css_blocks( $content ) {
+        $out = [];
+        if ( ! preg_match_all( '/\[anchor_block\b([^\]]*)\]/', $content, $m ) ) { return $out; }
+        foreach ( $m[1] as $attr_text ) {
+            $atts = shortcode_parse_atts( $attr_text );
+            $atts = is_array( $atts ) ? $atts : [];
+            $ref  = isset( $atts['id'] ) && $atts['id'] !== '' ? $atts['id'] : ( $atts['slug'] ?? '' );
+            $post = $this->resolve_block( $ref );
+            if ( ! $post || isset( $out[ $post->ID ] ) ) { continue; }
+            $meta = $this->get_meta( $post->ID );
+            $css  = trim( $meta['css'] );
+            if ( $meta['css_head'] === '1' && $css !== '' ) {
+                $out[ (int) $post->ID ] = $css;
+            }
+        }
+        return $out;
+    }
+
     public function print_footer_assets() {
         if ( empty( $this->queued ) ) { return; }
 
@@ -198,7 +247,7 @@ class Anchor_Blocks_Module {
         }
 
         foreach ( $this->queued as $id => $assets ) {
-            if ( $assets['css'] !== '' ) {
+            if ( $assets['css'] !== '' && empty( $this->head_printed[ $id ] ) ) {
                 echo "<style id=\"anchor-block-css-{$id}\">\n/* Anchor Block {$id} */\n" . $assets['css'] . "\n</style>\n";
             }
         }

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Anchor Tools
  * Description: A set of tools provided by Anchor Corps. Lightweight Mega Menu, Popups, schema, galleries, forms, and content utilities.
- * Version: 3.50.5
+ * Version: 3.51.0
  * Author: Anchor Corps
  * Text Domain: anchor-tools
  */
@@ -266,12 +266,6 @@ if ( ! function_exists( 'anchor_tools_get_available_modules' ) ) {
                 'description' => __( 'Create galleries with slider, grid, carousel, masonry, and logo marquee layouts.', 'anchor-schema' ),
                 'path'        => ANCHOR_TOOLS_PLUGIN_DIR . 'anchor-gallery/anchor-gallery.php',
                 'class'       => 'Anchor_Gallery_Module',
-            ],
-            'slider' => [
-                'label'       => __( 'Anchor Slider', 'anchor-schema' ),
-                'description' => __( 'Slide decks with HTML, video, or image slides; full-width and backgrounds.', 'anchor-schema' ),
-                'path'        => ANCHOR_TOOLS_PLUGIN_DIR . 'anchor-slider/anchor-slider.php',
-                'class'       => 'Anchor_Slider_Module',
             ],
             'quick_edit' => [
                 'label'       => __( 'Anchor Quick Edit', 'anchor-schema' ),

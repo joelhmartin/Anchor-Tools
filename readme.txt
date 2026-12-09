@@ -24,6 +24,9 @@ Usage:
 
 == Changelog ==
 
+= 3.51.0 =
+* Removed the Anchor Slider module (`[anchor_slider]`). It had no sliders or embeds on any live site (sweep of 98 sites, 2026-12-09); Anchor Gallery covers sliders and carousels (slider, carousel, card carousel layouts). Sites that had the module switched on simply stop loading it; slider posts already in the database are left untouched.
+
 = 3.50.5 =
 * Anchor Blocks: new "Load CSS early (above the fold)" setting per block. Ticked blocks have their CSS printed in the page <head> (on pages whose content contains them) instead of the footer, so a hero or banner at the top of the page no longer loads unstyled and jumps into place (layout shift). Off by default; existing blocks are unchanged.
 

@@ -118,16 +118,20 @@
   color:#64748b;
 }
 
-.anchor-store-text-search{
+.anchor-store-search-wrap{
   position:relative;
+  flex:1 1 240px;
+  min-width:0;
 }
 
-.anchor-store-name-search{
+.anchor-store-search-wrap .anchor-store-search{
   width:100%;
-  padding:10px 12px;
-  border:1px solid #d1d5db;
-  border-radius:8px;
   box-sizing:border-box;
+}
+
+/* Name matches replace Google's place suggestions while they are open. */
+body.anchor-store-name-open .pac-container{
+  display:none !important;
 }
 
 .anchor-store-name-results{
@@ -147,6 +151,13 @@
 
 .anchor-store-name-item{
   display:flex;
+  width:100%;
+  box-sizing:border-box;
+  text-align:left;
+  border:0;
+  background:none;
+  font:inherit;
+  cursor:pointer;
   flex-direction:column;
   gap:2px;
   padding:10px 12px;
@@ -165,6 +176,15 @@
 
 .anchor-store-name-title{
   font-weight:600;
+}
+
+.anchor-store-name-owner{
+  font-size:13px;
+  color:#0f766e;
+}
+
+.anchor-store-name-item--near .anchor-store-name-title{
+  font-weight:500;
 }
 
 .anchor-store-name-addr{

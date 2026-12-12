@@ -24,6 +24,9 @@ Usage:
 
 == Changelog ==
 
+= 3.52.0 =
+* Store Locator: the search bar also matches part of a centre or doctor name (e.g. "gunn", "st lou"), one bar instead of two; typed cities/ZIPs fall back to Places when the Geocoding API is not enabled on the key.
+
 = 3.51.0 =
 * Removed the Anchor Slider module (`[anchor_slider]`). It had no sliders or embeds on any live site (sweep of 98 sites, 2026-12-09); Anchor Gallery covers sliders and carousels (slider, carousel, card carousel layouts). Sites that had the module switched on simply stop loading it; slider posts already in the database are left untouched.
 

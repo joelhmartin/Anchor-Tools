@@ -630,8 +630,14 @@ class Module {
 
         $output = '<div class="anchor-store-locator" data-anchor-store-locator>';
         $output .= '<div class="anchor-store-controls">';
-        $output .= '<label class="screen-reader-text" for="anchor-store-search">' . \esc_html__( 'Search location', 'anchor-schema' ) . '</label>';
-        $output .= '<input id="anchor-store-search" class="anchor-store-search" type="text" placeholder="' . \esc_attr__( 'Search by city, ZIP, or address', 'anchor-schema' ) . '" aria-label="' . \esc_attr__( 'Search by city, ZIP, or address', 'anchor-schema' ) . '" data-anchor-store-search />';
+        // One box does both jobs: it matches centre/doctor names (results dropdown, frontend.js)
+        // and still takes a city, ZIP or address (Places autocomplete + geocoder).
+        $search_label = \__( 'Search by name, city, or ZIP', 'anchor-schema' );
+        $output .= '<div class="anchor-store-search-wrap">';
+        $output .= '<label class="screen-reader-text" for="anchor-store-search">' . \esc_html__( 'Search by centre or doctor name, or by city, ZIP, or address', 'anchor-schema' ) . '</label>';
+        $output .= '<input id="anchor-store-search" class="anchor-store-search" type="text" placeholder="' . \esc_attr( $search_label ) . '" aria-label="' . \esc_attr( $search_label ) . '" autocomplete="off" data-anchor-store-search />';
+        $output .= '<div class="anchor-store-name-results" data-anchor-store-name-results style="display:none;"></div>';
+        $output .= '</div>';
         $output .= '<select class="anchor-store-radius" data-anchor-store-radius aria-label="' . \esc_attr__( 'Search radius', 'anchor-schema' ) . '">';
         foreach ( $radii as $r ) {
             $selected = ( $r === self::DEFAULT_RADIUS_MILES ) ? ' selected' : '';
@@ -640,10 +646,6 @@ class Module {
         $output .= '</select>';
         $output .= '<button type="button" class="anchor-store-button" data-anchor-store-geolocate aria-label="' . \esc_attr__( 'Use My Current Location', 'anchor-schema' ) . '">' . \esc_html__( 'Use My Current Location', 'anchor-schema' ) . '</button>';
         $output .= '<span class="anchor-store-status" data-anchor-store-status aria-live="polite"></span>';
-        $output .= '</div>';
-        $output .= '<div class="anchor-store-text-search">';
-        $output .= '<input type="text" class="anchor-store-name-search" placeholder="' . \esc_attr__( 'Search by store name...', 'anchor-schema' ) . '" aria-label="' . \esc_attr__( 'Search by store name', 'anchor-schema' ) . '" data-anchor-store-name-search />';
-        $output .= '<div class="anchor-store-name-results" data-anchor-store-name-results style="display:none;"></div>';
         $output .= '</div>';
         $output .= '<div class="anchor-store-map" data-anchor-store-map aria-label="' . \esc_attr__( 'Store locations map', 'anchor-schema' ) . '"></div>';
         $output .= '<div class="anchor-store-results" data-anchor-store-results aria-live="polite"></div>';
@@ -781,6 +783,7 @@ class Module {
                 'title' => \html_entity_decode( \wp_strip_all_tags( \get_the_title( $post ) ), ENT_QUOTES, 'UTF-8' ),
                 'lat' => $lat,
                 'lng' => $lng,
+                'owner' => \sanitize_text_field( \get_post_meta( $post->ID, '_anchor_store_owner', true ) ),
                 'address' => $address,
                 'website' => $website,
                 'email' => $email,

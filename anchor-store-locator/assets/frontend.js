@@ -41,6 +41,19 @@
     return div.innerHTML;
   }
 
+  // Lowercase, accent-free, punctuation-free so "O'ahu", "Dr. Cheyn" and "cheyn" all compare equal.
+  function normalizeText(str){
+    var out = String(str || '').toLowerCase();
+    if(out.normalize){ out = out.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+    return out.replace(/[.,'"\u2018\u2019\u201c\u201d]/g, '').replace(/\s+/g, ' ').trim();
+  }
+
+  // Partial, case-insensitive match of every typed word against the centre name or its doctor.
+  function matchesName(loc, tokens){
+    var hay = normalizeText((loc.title || '') + ' ' + (loc.owner || ''));
+    return tokens.every(function(token){ return hay.indexOf(token) !== -1; });
+  }
+
   function createCard(loc, distance){
     var article = document.createElement('article');
     article.className = 'anchor-store-card';
@@ -125,7 +138,6 @@
     var geoButton = root.querySelector('[data-anchor-store-geolocate]');
     var statusEl = root.querySelector('[data-anchor-store-status]');
     var radiusSelect = root.querySelector('[data-anchor-store-radius]');
-    var nameSearchInput = root.querySelector('[data-anchor-store-name-search]');
     var nameResultsEl = root.querySelector('[data-anchor-store-name-results]');
 
     if(!mapEl || !listEl){ return; }
@@ -256,6 +268,23 @@
       }
     }
 
+    // Fallback when the Geocoding API is not enabled for the site's Google key (REQUEST_DENIED):
+    // the Places library, which the autocomplete already needs, resolves the typed text instead.
+    function placesLookup(address, done){
+      if(!google.maps.places || !google.maps.places.AutocompleteService || !google.maps.places.PlacesService){
+        done(null); return;
+      }
+      new google.maps.places.AutocompleteService().getPlacePredictions({ input: address, types: ['geocode'] }, function(preds, status){
+        if(status !== 'OK' || !preds || !preds.length){ done(null); return; }
+        new google.maps.places.PlacesService(document.createElement('div')).getDetails({
+          placeId: preds[0].place_id,
+          fields: ['geometry', 'formatted_address']
+        }, function(place, st){
+          done(st === 'OK' && place && place.geometry ? place : null);
+        });
+      });
+    }
+
     function geocodeAddress(address){
       if(!address){ return; }
       setStatus('Searching...');
@@ -264,39 +293,125 @@
           var loc = results[0].geometry.location;
           setActiveLocation({ lat: loc.lat(), lng: loc.lng() }, results[0].formatted_address);
           setStatus('');
-        } else {
+        } else if(status === 'ZERO_RESULTS'){
           setStatus('Location not found.');
+        } else {
+          placesLookup(address, function(place){
+            if(place){
+              setActiveLocation({ lat: place.geometry.location.lat(), lng: place.geometry.location.lng() }, place.formatted_address);
+              setStatus('');
+            } else {
+              setStatus('Location not found.');
+            }
+          });
         }
       });
     }
 
+    var nameQuery = '';
+    var nameMatches = [];
+
+    function findNameMatches(query){
+      var tokens = normalizeText(query).split(' ').filter(Boolean);
+      if(!tokens.length || normalizeText(query).length < 2){ return []; }
+      return locations.filter(function(loc){ return matchesName(loc, tokens); });
+    }
+
+    function closeNameResults(){
+      if(!nameResultsEl){ return; }
+      nameResultsEl.style.display = 'none';
+      nameResultsEl.innerHTML = '';
+      document.body.classList.remove('anchor-store-name-open');
+    }
+
+    function renderNameResults(query){
+      nameQuery = query;
+      nameMatches = findNameMatches(query);
+      if(!nameResultsEl){ return; }
+      if(!nameMatches.length){ closeNameResults(); return; }
+
+      var html = '';
+      nameMatches.forEach(function(loc){
+        html += '<a class="anchor-store-name-item" href="' + escapeHtml(loc.permalink) + '">';
+        html += '<span class="anchor-store-name-title">' + escapeHtml(loc.title) + '</span>';
+        if(loc.owner){
+          html += '<span class="anchor-store-name-owner">' + escapeHtml(loc.owner) + '</span>';
+        }
+        if(loc.address){
+          html += '<span class="anchor-store-name-addr">' + escapeHtml(loc.address) + '</span>';
+        }
+        html += '</a>';
+      });
+      // The same box also takes a place: keep that one click away.
+      html += '<button type="button" class="anchor-store-name-item anchor-store-name-item--near" data-anchor-store-near>';
+      html += '<span class="anchor-store-name-title">Search locations near \u201c' + escapeHtml(query) + '\u201d</span></button>';
+      nameResultsEl.innerHTML = html;
+      nameResultsEl.style.display = '';
+      document.body.classList.add('anchor-store-name-open');
+    }
+
+    // A typed place still geocodes on its own; text that names a centre or doctor does not,
+    // so it never overwrites the box or jumps the map to some unrelated place.
     var debouncedSearch = debounce(function(value){
-      if(value && value.length >= 3 && value !== lastSearch){
+      if(value && value.length >= 3 && value !== lastSearch && !findNameMatches(value).length){
         lastSearch = value;
         geocodeAddress(value);
       }
     }, 500);
 
     if(searchInput){
-      var autocomplete = new google.maps.places.Autocomplete(searchInput, {
-        types: ['geocode']
-      });
-      autocomplete.addListener('place_changed', function(){
-        var place = autocomplete.getPlace();
-        if(place && place.geometry && place.geometry.location){
-          setActiveLocation({ lat: place.geometry.location.lat(), lng: place.geometry.location.lng() }, place.formatted_address || place.name);
-          setStatus('');
-        }
-      });
+      if(google.maps.places){
+        var autocomplete = new google.maps.places.Autocomplete(searchInput, {
+          types: ['geocode']
+        });
+        autocomplete.addListener('place_changed', function(){
+          var place = autocomplete.getPlace();
+          if(place && place.geometry && place.geometry.location){
+            closeNameResults();
+            setActiveLocation({ lat: place.geometry.location.lat(), lng: place.geometry.location.lng() }, place.formatted_address || place.name);
+            setStatus('');
+          }
+        });
+      }
 
       searchInput.addEventListener('input', function(e){
-        debouncedSearch(e.target.value || '');
+        var value = e.target.value || '';
+        renderNameResults(value);
+        debouncedSearch(value.trim());
       });
 
       searchInput.addEventListener('keydown', function(e){
-        if(e.key === 'Enter'){
+        if(e.key === 'Escape'){
+          closeNameResults();
+        } else if(e.key === 'Enter'){
           e.preventDefault();
-          geocodeAddress(e.target.value || '');
+          var value = e.target.value || '';
+          var matches = findNameMatches(value);
+          if(matches.length === 1){
+            window.location.href = matches[0].permalink;
+            return;
+          }
+          closeNameResults();
+          geocodeAddress(value);
+        }
+      });
+
+      searchInput.addEventListener('focus', function(){
+        if(searchInput.value.trim()){ renderNameResults(searchInput.value); }
+      });
+    }
+
+    if(nameResultsEl && searchInput){
+      nameResultsEl.addEventListener('click', function(e){
+        var near = e.target.closest ? e.target.closest('[data-anchor-store-near]') : null;
+        if(!near){ return; }
+        closeNameResults();
+        geocodeAddress(searchInput.value || nameQuery);
+      });
+
+      document.addEventListener('click', function(e){
+        if(!searchInput.contains(e.target) && !nameResultsEl.contains(e.target)){
+          closeNameResults();
         }
       });
     }
@@ -305,58 +420,6 @@
     if(radiusSelect){
       radiusSelect.addEventListener('change', function(){
         renderResults();
-      });
-    }
-
-    // Name search — filters all stores by name, shows linked results
-    if(nameSearchInput && nameResultsEl){
-      var debouncedNameSearch = debounce(function(query){
-        if(!query || query.length < 2){
-          nameResultsEl.style.display = 'none';
-          nameResultsEl.innerHTML = '';
-          return;
-        }
-        var lower = query.toLowerCase();
-        var matches = locations.filter(function(loc){
-          return (loc.title || '').toLowerCase().indexOf(lower) !== -1
-            || (loc.address || '').toLowerCase().indexOf(lower) !== -1;
-        });
-
-        if(!matches.length){
-          nameResultsEl.innerHTML = '<div class="anchor-store-name-empty">No matching stores found.</div>';
-          nameResultsEl.style.display = '';
-          return;
-        }
-
-        var html = '';
-        matches.forEach(function(loc){
-          html += '<a class="anchor-store-name-item" href="' + escapeHtml(loc.permalink) + '">';
-          html += '<span class="anchor-store-name-title">' + escapeHtml(loc.title) + '</span>';
-          if(loc.address){
-            html += '<span class="anchor-store-name-addr">' + escapeHtml(loc.address) + '</span>';
-          }
-          html += '</a>';
-        });
-        nameResultsEl.innerHTML = html;
-        nameResultsEl.style.display = '';
-      }, 250);
-
-      nameSearchInput.addEventListener('input', function(){
-        debouncedNameSearch(nameSearchInput.value.trim());
-      });
-
-      // Close results when clicking outside
-      document.addEventListener('click', function(e){
-        if(!nameSearchInput.contains(e.target) && !nameResultsEl.contains(e.target)){
-          nameResultsEl.style.display = 'none';
-        }
-      });
-
-      // Reopen on focus if there's a query
-      nameSearchInput.addEventListener('focus', function(){
-        if(nameSearchInput.value.trim().length >= 2 && nameResultsEl.innerHTML){
-          nameResultsEl.style.display = '';
-        }
       });
     }
 

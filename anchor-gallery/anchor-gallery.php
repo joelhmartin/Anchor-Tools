@@ -90,6 +90,7 @@ class Anchor_Gallery_Module {
         'popup_show_caption' => true,
         // Phase 5 — featured gallery
         'featured_thumb_size'    => 'medium',
+        'featured_thumbs_visible' => 3,   // cards that fit across the strip; 0 = fixed-width thumbs (Thumbnail Strip Size)
         'featured_aspect_ratio'  => '16:9',
         // Phase 5 — filter
         'filter_button_style' => 'pills',
@@ -228,7 +229,7 @@ class Anchor_Gallery_Module {
             'gap' => ['type' => 'number', 'label' => 'Gap (px)', 'section' => 'layout', 'min' => 0, 'max' => 60, 'step' => 4, 'applies_to' => $height_layouts],
             'show_duration' => ['type' => 'checkbox', 'label' => 'Show Duration', 'section' => 'video', 'applies_to' => array_values(array_diff($core_layouts, ['thumbnail_gallery']))],
             'show_channel' => ['type' => 'checkbox', 'label' => 'Show Channel', 'section' => 'video', 'applies_to' => ['slider','grid','carousel','masonry','filterable','paginated','bento','card_carousel']],
-            'title_position' => ['type' => 'select', 'label' => 'Title Position', 'section' => 'style', 'priority' => 5, 'options' => ['hidden' => 'Hidden', 'below' => 'Below Image', 'overlay' => 'Overlay on Image'], 'applies_to' => $tile_layouts, 'help' => 'Set to Hidden to remove the title entirely.'],
+            'title_position' => ['type' => 'select', 'label' => 'Title Position', 'section' => 'style', 'priority' => 5, 'options' => ['hidden' => 'Hidden', 'below' => 'Below Image', 'overlay' => 'Overlay on Image'], 'applies_to' => array_merge($tile_layouts, ['gallery', 'thumbnail_gallery']), 'help' => 'Set to Hidden to remove the title entirely.'],
             'equal_height' => ['type' => 'checkbox', 'label' => 'Equal Height Tiles', 'section' => 'layout', 'applies_to' => array_values(array_diff($tile_layouts, ['bento']))],
             'media_min_height' => ['type' => 'number', 'label' => 'Media Min Height (px, 0=auto)', 'section' => 'layout', 'min' => 0, 'max' => 1200, 'step' => 10, 'applies_to' => $height_layouts, 'help' => 'Minimum height for the image/video thumbnail area.'],
             'max_height' => ['type' => 'number', 'label' => 'Media Max Height (px, 0=auto)', 'section' => 'layout', 'min' => 0, 'max' => 1200, 'step' => 10, 'applies_to' => $height_layouts, 'help' => 'Maximum height for the image/video thumbnail area. Existing saved Max Thumbnail Height values use this control.'],
@@ -327,6 +328,12 @@ class Anchor_Gallery_Module {
             'featured_thumb_size' => [
                 'type' => 'select', 'label' => 'Thumbnail Strip Size', 'section' => 'layout', 'priority' => 80,
                 'options' => ['small' => 'Small', 'medium' => 'Medium', 'large' => 'Large'],
+                'applies_to' => ['gallery', 'thumbnail_gallery'],
+            ],
+            'featured_thumbs_visible' => [
+                'type' => 'number', 'label' => 'Thumbnails Visible', 'section' => 'layout', 'priority' => 79,
+                'min' => 0, 'max' => 8, 'step' => 1,
+                'help' => 'How many thumbnails fit across under the featured item; the rest scroll (drag, swipe or arrows). 0 = use Thumbnail Strip Size.',
                 'applies_to' => ['gallery', 'thumbnail_gallery'],
             ],
             'featured_aspect_ratio' => [
@@ -2500,6 +2507,13 @@ class Anchor_Gallery_Module {
             '--avg-featured-ratio: ' . $feat_ratio,
             '--avg-thumb-size: ' . $thumb_size,
         ];
+
+        // Thumbnails Visible: size the strip cards so exactly N fit across (the rest scroll).
+        $strip_cols = max(0, min(8, intval($settings['featured_thumbs_visible'] ?? 3)));
+        if ($strip_cols > 0) {
+            $classes[]    = 'avg-strip-fit';
+            $style_vars[] = '--avg-strip-cols: ' . $strip_cols;
+        }
 
         // 3.7.0 — merge Style-tab + Advanced CSS-var overrides.
         $style_vars = array_merge($style_vars, $this->build_v37_style_vars($settings));

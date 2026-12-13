@@ -745,13 +745,15 @@
   height: 72px;
 }
 
+/* Title sits under the featured item in the page's own text colour (no slab: a theme-coloured
+   block under a photo clashed with site text colours). Title Color / Tile Background still override. */
 .avg-gallery-featured-title {
-  padding: var(--avg-featured-title-padding, 14px 18px);
+  padding: var(--avg-featured-title-padding, 10px 0 0);
   font-size: var(--avg-featured-title-size, 17px);
   font-weight: var(--avg-title-weight, 600);
   line-height: var(--avg-title-line-height, 1.4);
-  color: var(--avg-title-color, var(--avg-text));
-  background: var(--avg-tile-bg, var(--avg-bg));
+  color: var(--avg-title-color, inherit);
+  background: var(--avg-tile-bg, transparent);
 }
 
 .avg-gallery-featured:hover .avg-play,
@@ -865,6 +867,32 @@
 .avg-gallery-strip-wrapper .avg-nav-next {
   right: 0;
 }
+
+/* Thumbnails Visible (.avg-strip-fit): exactly --avg-strip-cols cards across, no scrollbar,
+   drag / swipe / arrows move one card and snap. */
+.avg-strip-fit .avg-gallery-strip {
+  padding: 0;
+  scrollbar-width: none;
+  scroll-behavior: smooth;
+  cursor: grab;
+}
+.avg-strip-fit .avg-gallery-strip::-webkit-scrollbar { display: none; }
+.avg-strip-fit .avg-gallery-strip.is-dragging {
+  cursor: grabbing;
+  scroll-snap-type: none;
+  scroll-behavior: auto;
+  user-select: none;
+}
+.avg-strip-fit .avg-gallery-thumb {
+  width: calc((100% - (var(--avg-strip-cols, 3) - 1) * var(--avg-gap)) / var(--avg-strip-cols, 3));
+  outline-offset: -2px; /* the strip clips overflow, so an outside outline would be cut off */
+}
+.avg-strip-fit .avg-gallery-thumb img { -webkit-user-drag: none; user-select: none; }
+.avg-strip-fit .avg-gallery-strip-wrapper .avg-nav { width: 30px; height: 30px; opacity: 1; }
+.avg-strip-fit .avg-gallery-strip-wrapper .avg-nav-prev { left: 6px; }
+.avg-strip-fit .avg-gallery-strip-wrapper .avg-nav-next { right: 6px; }
+.avg-strip-fit .avg-gallery-strip-wrapper .avg-nav:disabled { opacity: 0; pointer-events: none; }
+.avg-gallery-strip-wrapper .avg-nav[hidden] { display: none; }
 
 /* ==========================================================================
    Layout: Logo Carousel (Marquee)

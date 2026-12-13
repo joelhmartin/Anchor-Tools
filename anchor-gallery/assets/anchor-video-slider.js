@@ -938,6 +938,52 @@
     document.head.appendChild(link);
   }
 
+  // Thumbnails Visible strip: arrows hidden at the ends (and when nothing overflows), mouse drag
+  // with snap to the nearest card on release. Touch keeps native swipe + scroll-snap.
+  function initStripFit(strip, prevBtn, nextBtn, step) {
+    function updateNav() {
+      var max = strip.scrollWidth - strip.clientWidth;
+      var overflow = max > 1;
+      [prevBtn, nextBtn].forEach(function(b) { if (b) b.hidden = !overflow; });
+      if (prevBtn) prevBtn.disabled = strip.scrollLeft <= 1;
+      if (nextBtn) nextBtn.disabled = strip.scrollLeft >= max - 1;
+    }
+    strip.addEventListener('scroll', updateNav, { passive: true });
+    window.addEventListener('resize', updateNav);
+    updateNav();
+
+    var startX = 0, startScroll = 0, down = false, dragged = false;
+    strip.addEventListener('dragstart', function(e) { e.preventDefault(); });
+    strip.addEventListener('pointerdown', function(e) {
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      down = true; dragged = false; startX = e.clientX; startScroll = strip.scrollLeft;
+    });
+    strip.addEventListener('pointermove', function(e) {
+      if (!down) return;
+      var dx = e.clientX - startX;
+      if (!dragged && Math.abs(dx) > 5) {
+        dragged = true;
+        strip.classList.add('is-dragging');
+        strip.setPointerCapture(e.pointerId);
+      }
+      if (dragged) strip.scrollLeft = startScroll - dx;
+    });
+    function end() {
+      if (!down) return;
+      down = false;
+      if (!dragged) return;
+      strip.classList.remove('is-dragging');
+      var s = step();
+      strip.scrollTo({ left: Math.round(strip.scrollLeft / s) * s, behavior: 'smooth' });
+    }
+    strip.addEventListener('pointerup', end);
+    strip.addEventListener('pointercancel', end);
+    // A drag is not a click: swallow the click that follows it.
+    strip.addEventListener('click', function(e) {
+      if (dragged) { e.stopPropagation(); e.preventDefault(); dragged = false; }
+    }, true);
+  }
+
   function initGalleryLayout(gallery) {
     var featured = gallery.querySelector('.avg-gallery-featured');
     var strip = gallery.querySelector('.avg-gallery-strip');
@@ -1027,17 +1073,24 @@
       });
     });
 
-    // Strip nav arrows scroll the strip
+    // Strip nav arrows scroll the strip: one card at a time in Thumbnails Visible mode.
+    var fit = gallery.classList.contains('avg-strip-fit');
+    function step() {
+      if (!fit) return 200;
+      var gap = parseFloat(getComputedStyle(strip).columnGap) || 0;
+      return thumbs[0].getBoundingClientRect().width + gap;
+    }
     if (prevBtn) {
       prevBtn.addEventListener('click', function() {
-        strip.scrollBy({ left: -200, behavior: 'smooth' });
+        strip.scrollBy({ left: -step(), behavior: 'smooth' });
       });
     }
     if (nextBtn) {
       nextBtn.addEventListener('click', function() {
-        strip.scrollBy({ left: 200, behavior: 'smooth' });
+        strip.scrollBy({ left: step(), behavior: 'smooth' });
       });
     }
+    if (fit) initStripFit(strip, prevBtn, nextBtn, step);
 
     // Lazy-preload video embeds: when gallery nears the viewport, issue
     // preconnect + prefetch hints so browsers start the handshake before

@@ -1,12 +1,23 @@
 name: Tests
 
 on:
+  # A branch push is covered by its pull request; running both doubled every run (owner 2026-12-18: Actions minutes).
+  # main still runs on push, for changes that land without a PR. A draft or a docs-only change runs nothing.
   push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**/*.md']
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: ['docs/**', '**/*.md']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   phpunit:
     name: PHPUnit (PHP ${{ matrix.php }})
+    if: github.event_name == 'push' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
 
     strategy:

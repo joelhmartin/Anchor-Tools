@@ -1027,7 +1027,7 @@ class Anchor_Gallery_Module {
             <div class="anchor-builder__item-actions">
                 <button type="button" class="button avg-edit-item">Edit</button>
                 <button type="button" class="button avg-duplicate-item" aria-label="Duplicate">&#x2398;</button>
-                <button type="button" class="button button-link-delete avg-remove-video" aria-label="Remove"><?php echo Anchor_Icons::svg( 'xmark' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static SVG. ?></button>
+                <button type="button" class="button button-link-delete avg-remove-video" aria-label="Remove"><?php echo \Anchor_Icons::svg( 'xmark' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static SVG. ?></button>
             </div>
 
             <!-- Hidden inputs (legacy + new). Save handler reads these directly. -->
@@ -1060,7 +1060,7 @@ class Anchor_Gallery_Module {
         <div id="avg-inspector" class="anchor-builder__side-panel" aria-hidden="true">
             <div class="anchor-builder__side-panel-header">
                 <h3 class="anchor-builder__side-panel-title">Edit Item</h3>
-                <button type="button" class="anchor-builder__side-panel-close" aria-label="Close"><?php echo Anchor_Icons::svg( 'xmark' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static SVG. ?></button>
+                <button type="button" class="anchor-builder__side-panel-close" aria-label="Close"><?php echo \Anchor_Icons::svg( 'xmark' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static SVG. ?></button>
             </div>
             <div class="anchor-builder__side-panel-body">
                 <h4 class="avg-insp-section-title">Source</h4>

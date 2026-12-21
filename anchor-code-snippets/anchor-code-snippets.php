@@ -153,7 +153,7 @@ class Anchor_Code_Snippets_Module {
                         $title = get_the_title( $pid );
                         if ( ! $title ) continue;
                         printf(
-                            '<span class="acs-tag" data-id="%d">%s <button type="button" class="acs-tag-remove">' . Anchor_Icons::svg( 'xmark' ) . '</button></span>',
+                            '<span class="acs-tag" data-id="%d">%s <button type="button" class="acs-tag-remove">' . \Anchor_Icons::svg( 'xmark' ) . '</button></span>',
                             $pid,
                             esc_html( $title )
                         );

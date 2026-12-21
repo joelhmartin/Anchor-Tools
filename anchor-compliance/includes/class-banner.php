@@ -531,7 +531,7 @@ class Anchor_Compliance_Banner {
 		);
 		printf( '<h2 id="anchor-cmp-prefs-heading">%s</h2>', esc_html( $content['customize_label'] ) );
 		printf(
-			'<button type="button" class="anchor-cmp-prefs-close" data-anchor-action="close" aria-label="%s">' . Anchor_Icons::svg( 'xmark' ) . '</button>',
+			'<button type="button" class="anchor-cmp-prefs-close" data-anchor-action="close" aria-label="%s">' . \Anchor_Icons::svg( 'xmark' ) . '</button>',
 			esc_attr__( 'Close', 'anchor-schema' )
 		);
 

@@ -71,18 +71,28 @@ class Anchor_Icons {
 	}
 
 	/**
-	 * Register the 'anchor-icons' script handle (no file: it only carries window.AnchorIcons).
-	 * Module scripts that build controls in JS list it as a dependency.
+	 * Register the 'anchor-icons' handle (no file: it only carries window.AnchorIcons) on a
+	 * WP_Scripts registry. Module scripts that build controls in JS list it as a dependency.
+	 *
+	 * Hooked to wp_default_scripts, which runs every time a registry is built (including when tests
+	 * or other code reset $wp_scripts): WordPress drops a script whose dependency is not registered,
+	 * so the handle must exist on every registry, not only the first one.
+	 *
+	 * @param WP_Scripts|null $scripts Registry; defaults to the global one.
 	 */
-	public static function register_script() {
-		if ( wp_script_is( self::HANDLE, 'registered' ) ) {
+	public static function register_script( $scripts = null ) {
+		if ( ! $scripts instanceof WP_Scripts ) {
+			$scripts = wp_scripts();
+		}
+		if ( isset( $scripts->registered[ self::HANDLE ] ) ) {
 			return;
 		}
-		wp_register_script( self::HANDLE, false, array(), null, true ); // Inline-only handle: nothing to cache-bust.
-		wp_add_inline_script( self::HANDLE, 'window.AnchorIcons = ' . wp_json_encode( self::all() ) . ';' );
+		$scripts->add( self::HANDLE, false, array(), null ); // Inline-only handle: nothing to cache-bust.
+		$scripts->add_data( self::HANDLE, 'group', 1 );      // Footer, with the scripts that use it.
+		$scripts->add_inline_script( self::HANDLE, 'window.AnchorIcons = ' . wp_json_encode( self::all() ) . ';' );
 	}
 }
 
-// Registered on init (before any module enqueues, front end, admin and login alike): a script whose
-// dependency handle is not registered is silently dropped by WordPress, so this must never be late.
+add_action( 'wp_default_scripts', array( 'Anchor_Icons', 'register_script' ) );
+// Fallback for a registry built before this file loaded (its wp_default_scripts already fired).
 add_action( 'init', array( 'Anchor_Icons', 'register_script' ), 0 );

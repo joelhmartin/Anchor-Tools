@@ -1,6 +1,12 @@
 (function() {
   'use strict';
 
+  // Control icons come from the plugin's one icon source (includes/class-anchor-icons.php,
+  // script handle 'anchor-icons'), never text glyphs.
+  function icon(name) {
+    return (window.AnchorIcons && window.AnchorIcons[name]) || '';
+  }
+
   // ============================================================================
   // Video URL Builders
   // ============================================================================
@@ -129,10 +135,10 @@
     modal.innerHTML = [
       '<div class="avg-modal-backdrop" data-close></div>',
       '<div class="avg-modal-dialog">',
-      '  <button type="button" class="avg-modal-close" aria-label="Close" data-close>&times;</button>',
-      '  <button type="button" class="avg-modal-nav avg-modal-prev" aria-label="Previous item" data-prev>&#8249;</button>',
+      '  <button type="button" class="avg-modal-close" aria-label="Close" data-close>' + icon('xmark') + '</button>',
+      '  <button type="button" class="avg-modal-nav avg-modal-prev" aria-label="Previous item" data-prev>' + icon('chevron-left') + '</button>',
       '  <div class="avg-modal-frame" data-frame></div>',
-      '  <button type="button" class="avg-modal-nav avg-modal-next" aria-label="Next item" data-next>&#8250;</button>',
+      '  <button type="button" class="avg-modal-nav avg-modal-next" aria-label="Next item" data-next>' + icon('chevron-right') + '</button>',
       '  <div class="avg-modal-counter" aria-live="polite"></div>',
       '</div>'
     ].join('');
@@ -316,7 +322,7 @@
     theater.innerHTML = [
       '<div class="avg-theater-header">',
       '  <span class="avg-theater-title" data-title></span>',
-      '  <button type="button" class="avg-theater-close" aria-label="Close" data-close>&times;</button>',
+      '  <button type="button" class="avg-theater-close" aria-label="Close" data-close>' + icon('xmark') + '</button>',
       '</div>',
       '<div class="avg-theater-frame" data-frame></div>'
     ].join('');
@@ -384,7 +390,7 @@
     panel.innerHTML = [
       '<div class="avg-side-panel-header">',
       '  <span class="avg-side-panel-title" data-title></span>',
-      '  <button type="button" class="avg-side-panel-close" aria-label="Close" data-close>&times;</button>',
+      '  <button type="button" class="avg-side-panel-close" aria-label="Close" data-close>' + icon('xmark') + '</button>',
       '</div>',
       '<div class="avg-side-panel-frame" data-frame></div>',
       '<div class="avg-side-panel-content" data-content></div>'
@@ -464,7 +470,7 @@
     var player = document.createElement('div');
     player.className = 'avg-inline-player';
     player.innerHTML = [
-      '<button type="button" class="avg-inline-close" aria-label="Close">&times;</button>',
+      '<button type="button" class="avg-inline-close" aria-label="Close">' + icon('xmark') + '</button>',
       '<iframe src="' + src + '" allow="autoplay; fullscreen; picture-in-picture; clipboard-write; encrypted-media" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>'
     ].join('');
     if (opts) {

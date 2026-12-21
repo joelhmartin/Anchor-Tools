@@ -101,7 +101,7 @@
       close.setAttribute('aria-label','Close popup');
       close.setAttribute('data-close','');
       close.setAttribute('data-close-btn','');
-      close.textContent = '×';
+      close.innerHTML = (window.AnchorIcons && window.AnchorIcons.xmark) || '';
 
       var frame = document.createElement('div');
       frame.className = 'up-modal__frame';
@@ -126,7 +126,7 @@
       close2.setAttribute('aria-label','Close popup');
       close2.setAttribute('data-close','');
       close2.setAttribute('data-close-btn','');
-      close2.textContent = '×';
+      close2.innerHTML = (window.AnchorIcons && window.AnchorIcons.xmark) || '';
 
       var inner = document.createElement('div');
       inner.className = 'up-content__inner';
@@ -684,9 +684,12 @@
     // never load a player) for a trigger that can't fire here. Every trigger is
     // server-rendered, so a DOMContentLoaded-time check can't false-negative.
     // Scoped to class only: delay/scroll/id/page_load triggers are untouched.
+    // A shortcode video card ([data-up-popup-id]) also opens the popup, through the
+    // card click handler, so a page with only the card must still get the modal.
     if(sn.trigger && sn.trigger.type === 'class'){
       var _trigSel = classTriggerSelector(sn.trigger.value);
-      if(!_trigSel || !queryFirst(_trigSel)) return;
+      var _hasCard = !!document.querySelector('[data-up-popup-id="' + sn.id + '"]');
+      if(!_hasCard && (!_trigSel || !queryFirst(_trigSel))) return;
     }
 
     var isVideo = (sn.mode === 'youtube' || sn.mode === 'vimeo' || sn.mode === 'video');

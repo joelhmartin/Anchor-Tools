@@ -24,6 +24,10 @@ Usage:
 
 == Changelog ==
 
+= 3.53.1 =
+* Close, previous and next buttons in Anchor Gallery (lightbox, theater, side panel, inline player) and Universal Popups are now SVG icons (Font Awesome Free xmark and chevrons, inlined, so no icon font is downloaded) instead of the text characters ×, ‹ and ›. They come from one shared source, includes/class-anchor-icons.php (PHP Anchor_Icons::svg(), JS window.AnchorIcons via the 'anchor-icons' script handle).
+* Universal Popups: a video card ([anchor_popup]) opens its popup again on pages that have the card but not the popup's trigger class. Since the "skip popups whose trigger isn't on the page" check, those cards did nothing when clicked.
+
 = 3.53.0 =
 * Anchor Gallery, "Featured + Thumbs" layout: new "Thumbnails Visible" setting (default 3) shows that many thumbnail cards across under the featured item, with no scrollbar. Drag the strip with the mouse (it snaps to a card), or use the prev/next arrows, which hide when everything fits and disable at either end. A click that ends a drag no longer opens a video.
 * Anchor Gallery: the Title Position setting now applies to the Featured + Thumbs layouts too, so the featured title can be hidden. When shown, it uses the page's text colour on a transparent background instead of a fixed dark panel.

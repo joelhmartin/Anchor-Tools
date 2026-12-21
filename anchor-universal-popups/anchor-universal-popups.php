@@ -1359,7 +1359,7 @@ class Anchor_Universal_Popups_Module {
 
         $adir = plugin_dir_path(__FILE__) . 'assets/';
         wp_enqueue_style('up-frontend', Anchor_Asset_Loader::url('anchor-universal-popups/assets/frontend.css'), [], (string) filemtime($adir . 'frontend.css'));
-        wp_enqueue_script('up-frontend', Anchor_Asset_Loader::url('anchor-universal-popups/assets/frontend.js'), [], (string) filemtime($adir . 'frontend.js'), true);
+        wp_enqueue_script('up-frontend', Anchor_Asset_Loader::url('anchor-universal-popups/assets/frontend.js'), ['anchor-icons'], (string) filemtime($adir . 'frontend.js'), true);
         wp_localize_script('up-frontend', 'UP_SNIPPETS', $snippets);
 
         // Elements used as click triggers (class/id) should look interactive by

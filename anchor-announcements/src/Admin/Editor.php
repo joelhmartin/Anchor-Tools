@@ -69,7 +69,7 @@ final class Editor {
 		}
 		$base = 'anchor-announcements/assets/';
 		\wp_enqueue_style( 'anchor-announcements-admin', \Anchor_Asset_Loader::url( $base . 'admin.css' ), [], Module::VERSION );
-		\wp_enqueue_script( 'anchor-announcements-admin', \Anchor_Asset_Loader::url( $base . 'admin.js' ), [ 'jquery' ], Module::VERSION, true );
+		\wp_enqueue_script( 'anchor-announcements-admin', \Anchor_Asset_Loader::url( $base . 'admin.js' ), [ 'jquery', 'anchor-icons' ], Module::VERSION, true );
 		\wp_localize_script(
 			'anchor-announcements-admin',
 			'ANCHOR_AA',

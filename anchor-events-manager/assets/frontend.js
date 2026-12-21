@@ -142,9 +142,9 @@
     el.setAttribute('aria-hidden', 'true');
     el.innerHTML = ''
       + '<div class="anchor-event-lightbox-backdrop"></div>'
-      + '<button type="button" class="anchor-event-lightbox-close" aria-label="Close">&times;</button>'
-      + '<button type="button" class="anchor-event-lightbox-nav anchor-event-lightbox-prev" aria-label="Previous">&larr;</button>'
-      + '<button type="button" class="anchor-event-lightbox-nav anchor-event-lightbox-next" aria-label="Next">&rarr;</button>'
+      + '<button type="button" class="anchor-event-lightbox-close" aria-label="Close">' + ((window.AnchorIcons && window.AnchorIcons['xmark']) || '') + '</button>'
+      + '<button type="button" class="anchor-event-lightbox-nav anchor-event-lightbox-prev" aria-label="Previous">' + ((window.AnchorIcons && window.AnchorIcons['chevron-left']) || '') + '</button>'
+      + '<button type="button" class="anchor-event-lightbox-nav anchor-event-lightbox-next" aria-label="Next">' + ((window.AnchorIcons && window.AnchorIcons['chevron-right']) || '') + '</button>'
       + '<figure class="anchor-event-lightbox-stage">'
       +   '<img class="anchor-event-lightbox-image" alt="" />'
       +   '<figcaption class="anchor-event-lightbox-caption"></figcaption>'

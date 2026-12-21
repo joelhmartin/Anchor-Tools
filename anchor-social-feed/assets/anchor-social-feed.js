@@ -5,7 +5,7 @@
             modal = document.createElement('div');
             modal.id = 'ssfs-modal';
             modal.className = 'ssfs-modal';
-            modal.innerHTML = '<div class="ssfs-modal-inner"><button id="ssfs-close" class="ssfs-close" aria-label="Close">\u00d7</button><iframe width="100%" height="100%" src="" frameborder="0" allow="autoplay; encrypted-media" allowfullscreen></iframe></div>';
+            modal.innerHTML = '<div class="ssfs-modal-inner"><button id="ssfs-close" class="ssfs-close" aria-label="Close">' + ((window.AnchorIcons && window.AnchorIcons['xmark']) || '') + '</button><iframe width="100%" height="100%" src="" frameborder="0" allow="autoplay; encrypted-media" allowfullscreen></iframe></div>';
             document.body.appendChild(modal);
         }
         var iframe = modal.querySelector('iframe');
@@ -35,14 +35,14 @@
             modal = document.createElement('div');
             modal.id = 'ssfs-modal';
             modal.className = 'ssfs-modal';
-            modal.innerHTML = '<div class="ssfs-video-modal-inner"><button id="ssfs-close" class="ssfs-close" aria-label="Close">\u00d7</button><video controls playsinline></video></div>';
+            modal.innerHTML = '<div class="ssfs-video-modal-inner"><button id="ssfs-close" class="ssfs-close" aria-label="Close">' + ((window.AnchorIcons && window.AnchorIcons['xmark']) || '') + '</button><video controls playsinline></video></div>';
             document.body.appendChild(modal);
         }
         var inner = modal.querySelector('.ssfs-video-modal-inner');
         if(!inner){
             inner = document.createElement('div');
             inner.className = 'ssfs-video-modal-inner';
-            inner.innerHTML = '<button id="ssfs-close" class="ssfs-close" aria-label="Close">\u00d7</button><video controls playsinline></video>';
+            inner.innerHTML = '<button id="ssfs-close" class="ssfs-close" aria-label="Close">' + ((window.AnchorIcons && window.AnchorIcons['xmark']) || '') + '</button><video controls playsinline></video>';
             var old = modal.querySelector('.ssfs-modal-inner');
             if(old) modal.removeChild(old);
             modal.appendChild(inner);

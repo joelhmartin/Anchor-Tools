@@ -54,7 +54,7 @@ class Portal {
 		\wp_enqueue_script(
 			'anchor-file-manager',
 			\Anchor_Asset_Loader::url('anchor-library/assets/js/file-manager.js'),
-			['jquery'],
+			['jquery', 'anchor-icons'],
 			$js_ver,
 			true
 		);

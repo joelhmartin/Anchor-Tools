@@ -1264,7 +1264,7 @@ jQuery(function ($) {
         const $bar = $(`<div class="afm__resumeBar">
                 <span class="afm__resumeText">Resuming from ${esc(fmtMMSS(seconds))}</span>
                 <button type="button" class="afm__resumeReset">Start over</button>
-                <button type="button" class="afm__resumeClose" aria-label="Dismiss">&times;</button>
+                <button type="button" class="afm__resumeClose" aria-label="Dismiss">${(window.AnchorIcons && window.AnchorIcons['xmark']) || ''}</button>
             </div>`);
 
         $bar.find('.afm__resumeReset').on('click', function () {

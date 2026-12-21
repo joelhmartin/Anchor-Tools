@@ -25,7 +25,7 @@ Usage:
 == Changelog ==
 
 = 3.53.1 =
-* Close, previous and next buttons in Anchor Gallery (lightbox, theater, side panel, inline player) and Universal Popups are now SVG icons (Font Awesome Free xmark and chevrons, inlined, so no icon font is downloaded) instead of the text characters ×, ‹ and ›. They come from one shared source, includes/class-anchor-icons.php (PHP Anchor_Icons::svg(), JS window.AnchorIcons via the 'anchor-icons' script handle).
+* Every icon-only close, remove, dismiss, clear and previous/next button in the plugin is now an SVG icon (Font Awesome Free xmark and chevrons, inlined, so no icon font is downloaded) instead of the text characters ×, ‹, ›, ← and →: Gallery (lightbox, theater, side panel, inline player, admin), Universal Popups, Accessibility widget, Events (lightbox, gallery, calendar, admin and manager), Agreements checkout, Compliance preferences, CTM Forms thank-you popup, Library file manager, Post Display slider, Quick Edit, Reviews slider, Social Feed, Store Locator, Code Snippets and Announcements. They come from one shared source, includes/class-anchor-icons.php (PHP Anchor_Icons::svg(), JS window.AnchorIcons through the 'anchor-icons' script handle). Text links such as "← Back" and breadcrumb separators are unchanged.
 * Universal Popups: a video card ([anchor_popup]) opens its popup again on pages that have the card but not the popup's trigger class. Since the "skip popups whose trigger isn't on the page" check, those cards did nothing when clicked.
 
 = 3.53.0 =

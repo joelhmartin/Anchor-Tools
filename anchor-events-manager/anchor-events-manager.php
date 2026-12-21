@@ -3295,7 +3295,7 @@ class Module {
                 <input type="checkbox" name="<?php echo esc_attr( $base . '[active]' ); ?>" value="1" <?php checked( $active ); ?> class="anchor-ticket-active" />
             </td>
             <td>
-                <button type="button" class="button-link-delete anchor-event-ticket-remove" aria-label="<?php echo esc_attr__( 'Remove ticket tier', 'anchor-schema' ); ?>">&times;</button>
+                <button type="button" class="button-link-delete anchor-event-ticket-remove" aria-label="<?php echo esc_attr__( 'Remove ticket tier', 'anchor-schema' ); ?>"><?php echo Anchor_Icons::svg( 'xmark' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static SVG. ?></button>
             </td>
         </tr>
         <?php
@@ -3355,7 +3355,7 @@ class Module {
                     <?php echo empty( $session['stream_embed']['src'] ) ? 'hidden' : ''; ?> />
             </td>
             <td>
-                <button type="button" class="button-link-delete anchor-event-session-remove" aria-label="<?php echo esc_attr__( 'Remove session', 'anchor-schema' ); ?>">&times;</button>
+                <button type="button" class="button-link-delete anchor-event-session-remove" aria-label="<?php echo esc_attr__( 'Remove session', 'anchor-schema' ); ?>"><?php echo Anchor_Icons::svg( 'xmark' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static SVG. ?></button>
             </td>
         </tr>
         <?php
@@ -4028,7 +4028,7 @@ class Module {
                 <input type="text" name="<?php echo esc_attr( $base . '[value]' ); ?>" value="<?php echo esc_attr( $value ); ?>" class="anchor-label-value" placeholder="<?php echo esc_attr__( 'e.g. 2 Day Course', 'anchor-schema' ); ?>" />
             </td>
             <td>
-                <button type="button" class="button-link-delete anchor-event-label-remove" aria-label="<?php echo esc_attr__( 'Remove label', 'anchor-schema' ); ?>">&times;</button>
+                <button type="button" class="button-link-delete anchor-event-label-remove" aria-label="<?php echo esc_attr__( 'Remove label', 'anchor-schema' ); ?>"><?php echo Anchor_Icons::svg( 'xmark' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static SVG. ?></button>
             </td>
         </tr>
         <?php
@@ -4097,7 +4097,7 @@ class Module {
                 </select>
             </td>
             <td>
-                <button type="button" class="button-link-delete anchor-event-offering-remove" aria-label="<?php echo esc_attr__( 'Remove date', 'anchor-schema' ); ?>">&times;</button>
+                <button type="button" class="button-link-delete anchor-event-offering-remove" aria-label="<?php echo esc_attr__( 'Remove date', 'anchor-schema' ); ?>"><?php echo Anchor_Icons::svg( 'xmark' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static SVG. ?></button>
             </td>
         </tr>
         <?php
@@ -4684,7 +4684,7 @@ class Module {
                             ?>
                             <li data-id="<?php echo esc_attr( $attachment_id ); ?>">
                                 <img src="<?php echo esc_url( $thumb ); ?>" alt="" />
-                                <button type="button" class="anchor-event-gallery-remove" aria-label="<?php echo esc_attr__( 'Remove image', 'anchor-schema' ); ?>">&times;</button>
+                                <button type="button" class="anchor-event-gallery-remove" aria-label="<?php echo esc_attr__( 'Remove image', 'anchor-schema' ); ?>"><?php echo Anchor_Icons::svg( 'xmark' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static SVG. ?></button>
                             </li>
                         <?php endforeach; ?>
                     </ul>
@@ -8161,7 +8161,7 @@ __( 'Your registration for <strong>{event_title}</strong> on {event_date} has be
         \wp_enqueue_media();
         \wp_enqueue_style( 'anchor-events-admin', \Anchor_Asset_Loader::url( 'anchor-events-manager/assets/admin.css' ), [], $this->asset_version( 'anchor-events-manager/assets/admin.css' ) );
         \wp_register_script( 'anchor-events-registration-mode', \Anchor_Asset_Loader::url( 'anchor-events-manager/assets/registration-mode.js' ), [], $this->asset_version( 'anchor-events-manager/assets/registration-mode.js' ), true );
-        \wp_enqueue_script( 'anchor-events-admin', \Anchor_Asset_Loader::url( 'anchor-events-manager/assets/admin.js' ), [ 'jquery', 'jquery-ui-sortable', 'anchor-events-registration-mode' ], $this->asset_version( 'anchor-events-manager/assets/admin.js' ), true );
+        \wp_enqueue_script( 'anchor-events-admin', \Anchor_Asset_Loader::url( 'anchor-events-manager/assets/admin.js' ), [ 'jquery', 'jquery-ui-sortable', 'anchor-events-registration-mode', 'anchor-icons' ], $this->asset_version( 'anchor-events-manager/assets/admin.js' ), true );
         // Ticket-tier repeatable table (spec §3.2).
         \wp_enqueue_script( 'anchor-events-ticket-types', \Anchor_Asset_Loader::url( 'anchor-events-manager/assets/ticket-types-admin.js' ), [ 'jquery', 'jquery-ui-sortable' ], $this->asset_version( 'anchor-events-manager/assets/ticket-types-admin.js' ), true );
 
@@ -8283,7 +8283,7 @@ __( 'Your registration for <strong>{event_title}</strong> on {event_date} has be
             $btn_color,
             $btn_fg
         ) );
-        \wp_enqueue_script( 'anchor-events-frontend', \Anchor_Asset_Loader::url( 'anchor-events-manager/assets/frontend.js' ), [], $this->asset_version( 'anchor-events-manager/assets/frontend.js' ), true );
+        \wp_enqueue_script( 'anchor-events-frontend', \Anchor_Asset_Loader::url( 'anchor-events-manager/assets/frontend.js' ), [ 'anchor-icons' ], $this->asset_version( 'anchor-events-manager/assets/frontend.js' ), true );
         \wp_localize_script( 'anchor-events-frontend', 'ANCHOR_EVENTS_AJAX', [
             'ajaxUrl' => \admin_url( 'admin-ajax.php' ),
             'nonce'   => \wp_create_nonce( 'anchor_events_calendar' ),
@@ -9052,8 +9052,8 @@ __( 'Your registration for <strong>{event_title}</strong> on {event_date} has be
             $output .= '<a class="anchor-event-gallery-slide" href="' . esc_url( $full ) . '" data-anchor-lightbox="1" data-caption="' . esc_attr( $caption ) . '">' . $img . '</a>';
         }
         $output .= '</div>';
-        $output .= '<button type="button" class="anchor-event-gallery-nav anchor-event-gallery-prev" aria-label="' . esc_attr__( 'Previous image', 'anchor-schema' ) . '">&larr;</button>';
-        $output .= '<button type="button" class="anchor-event-gallery-nav anchor-event-gallery-next" aria-label="' . esc_attr__( 'Next image', 'anchor-schema' ) . '">&rarr;</button>';
+        $output .= '<button type="button" class="anchor-event-gallery-nav anchor-event-gallery-prev" aria-label="' . esc_attr__( 'Previous image', 'anchor-schema' ) . '">' . Anchor_Icons::svg( 'chevron-left' ) . '</button>';
+        $output .= '<button type="button" class="anchor-event-gallery-nav anchor-event-gallery-next" aria-label="' . esc_attr__( 'Next image', 'anchor-schema' ) . '">' . Anchor_Icons::svg( 'chevron-right' ) . '</button>';
         $output .= '</div>';
 
         return $output;
@@ -9211,7 +9211,7 @@ __( 'Your registration for <strong>{event_title}</strong> on {event_date} has be
         \wp_enqueue_script(
             'anchor-events-manager-frontend',
             \Anchor_Asset_Loader::url( 'anchor-events-manager/assets/manager.js' ),
-            [ 'jquery', 'jquery-ui-sortable', 'anchor-events-registration-mode' ],
+            [ 'jquery', 'jquery-ui-sortable', 'anchor-events-registration-mode', 'anchor-icons' ],
             $this->asset_version( 'anchor-events-manager/assets/manager.js' ),
             true
         );
@@ -10169,7 +10169,7 @@ __( 'Your registration for <strong>{event_title}</strong> on {event_date} has be
                         <dialog class="anchor-event-email-modal" tabindex="-1" data-email-modal="<?php echo esc_attr( $type ); ?>">
                             <div class="anchor-event-email-modal__head">
                                 <h3><?php echo esc_html( sprintf( __( '%s email', 'anchor-schema' ), $label ) ); ?></h3>
-                                <button type="button" class="anchor-event-email-close" aria-label="<?php echo esc_attr__( 'Close', 'anchor-schema' ); ?>">&times;</button>
+                                <button type="button" class="anchor-event-email-close" aria-label="<?php echo esc_attr__( 'Close', 'anchor-schema' ); ?>"><?php echo Anchor_Icons::svg( 'xmark' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static SVG. ?></button>
                             </div>
                             <div class="anchor-event-email-modal__body">
                                 <div class="anchor-event-email-fields">
@@ -10377,7 +10377,7 @@ __( 'Your registration for <strong>{event_title}</strong> on {event_date} has be
                             if ( ! $thumb ) { continue; } ?>
                             <li data-id="<?php echo esc_attr( $attachment_id ); ?>">
                                 <img src="<?php echo esc_url( $thumb ); ?>" alt="" />
-                                <button type="button" class="anchor-event-gallery-remove" aria-label="Remove image">&times;</button>
+                                <button type="button" class="anchor-event-gallery-remove" aria-label="Remove image"><?php echo Anchor_Icons::svg( 'xmark' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static SVG. ?></button>
                             </li>
                         <?php endforeach; ?>
                     </ul>
@@ -15710,7 +15710,7 @@ __( 'Your registration for <strong>{event_title}</strong> on {event_date} has be
                 <label><input type="checkbox" name="<?php echo esc_attr( $base . '[admin_email]' ); ?>" value="1" <?php checked( $in_admin ); ?> /> <?php echo esc_html__( 'Include in admin email', 'anchor-schema' ); ?></label>
             </td>
             <td>
-                <button type="button" class="button-link-delete anchor-event-question-remove" aria-label="<?php echo esc_attr__( 'Remove question', 'anchor-schema' ); ?>">&times;</button>
+                <button type="button" class="button-link-delete anchor-event-question-remove" aria-label="<?php echo esc_attr__( 'Remove question', 'anchor-schema' ); ?>"><?php echo Anchor_Icons::svg( 'xmark' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static SVG. ?></button>
             </td>
         </tr>
         <?php

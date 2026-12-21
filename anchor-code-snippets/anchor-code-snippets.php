@@ -153,7 +153,7 @@ class Anchor_Code_Snippets_Module {
                         $title = get_the_title( $pid );
                         if ( ! $title ) continue;
                         printf(
-                            '<span class="acs-tag" data-id="%d">%s <button type="button" class="acs-tag-remove">&times;</button></span>',
+                            '<span class="acs-tag" data-id="%d">%s <button type="button" class="acs-tag-remove">' . Anchor_Icons::svg( 'xmark' ) . '</button></span>',
                             $pid,
                             esc_html( $title )
                         );
@@ -239,7 +239,7 @@ class Anchor_Code_Snippets_Module {
         $ver      = filemtime( $base_dir . 'admin.js' );
 
         wp_enqueue_style( 'acs-admin', Anchor_Asset_Loader::url( 'anchor-code-snippets/assets/admin.css' ), [], $ver );
-        wp_enqueue_script( 'acs-admin', Anchor_Asset_Loader::url( 'anchor-code-snippets/assets/admin.js' ), [ 'jquery' ], $ver, true );
+        wp_enqueue_script( 'acs-admin', Anchor_Asset_Loader::url( 'anchor-code-snippets/assets/admin.js' ), [ 'jquery', 'anchor-icons' ], $ver, true );
 
         $localize = [
             'ajaxUrl' => admin_url( 'admin-ajax.php' ),

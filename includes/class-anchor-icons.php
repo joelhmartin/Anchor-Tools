@@ -83,5 +83,6 @@ class Anchor_Icons {
 	}
 }
 
-add_action( 'wp_enqueue_scripts', array( 'Anchor_Icons', 'register_script' ), 1 );
-add_action( 'admin_enqueue_scripts', array( 'Anchor_Icons', 'register_script' ), 1 );
+// Registered on init (before any module enqueues, front end, admin and login alike): a script whose
+// dependency handle is not registered is silently dropped by WordPress, so this must never be late.
+add_action( 'init', array( 'Anchor_Icons', 'register_script' ), 0 );

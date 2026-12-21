@@ -38,7 +38,7 @@ final class Checkout {
 		}
 		$dir = Module::dir() . '/assets/';
 		\wp_enqueue_style( 'aagr-checkout', Module::url( 'assets/checkout.css' ), [], (string) @filemtime( $dir . 'checkout.css' ) );
-		\wp_enqueue_script( 'aagr-checkout', Module::url( 'assets/checkout.js' ), [ 'jquery' ], (string) @filemtime( $dir . 'checkout.js' ), true );
+		\wp_enqueue_script( 'aagr-checkout', Module::url( 'assets/checkout.js' ), [ 'jquery', 'anchor-icons' ], (string) @filemtime( $dir . 'checkout.js' ), true );
 		\wp_localize_script( 'aagr-checkout', 'aagrCheckout', [
 			'endpoint' => \WC_AJAX::get_endpoint( SigningEndpoint::ACTION ),
 			'nonce'    => \wp_create_nonce( SigningEndpoint::NONCE ),

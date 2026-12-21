@@ -106,7 +106,7 @@
       $chips.empty();
       c.params[f.key].forEach(function (id) {
         $('<span class="aa-chip"/>').text(labels[kind][id] || ('#' + id))
-          .append($('<button type="button" class="aa-chip__x" aria-label="Remove">&times;</button>').on('click', function () {
+          .append($('<button type="button" class="aa-chip__x" aria-label="Remove">' + ((window.AnchorIcons && window.AnchorIcons['xmark']) || '') + '</button>').on('click', function () {
             c.params[f.key] = c.params[f.key].filter(function (x) { return x !== id; });
             save(); chips();
           }))

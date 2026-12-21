@@ -8,13 +8,13 @@ $weekdays = [ 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun' ];
     <div class="anchor-event-calendar-header">
         <div class="anchor-event-calendar-nav">
             <?php if ( ! empty( $calendar_prev_month ) ) : ?>
-                <button type="button" class="anchor-event-calendar-btn" data-month="<?php echo esc_attr( $calendar_prev_month ); ?>" aria-label="<?php echo esc_attr__( 'Previous month', 'anchor-schema' ); ?>">&larr;</button>
+                <button type="button" class="anchor-event-calendar-btn" data-month="<?php echo esc_attr( $calendar_prev_month ); ?>" aria-label="<?php echo esc_attr__( 'Previous month', 'anchor-schema' ); ?>"><?php echo Anchor_Icons::svg( 'chevron-left' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static SVG. ?></button>
             <?php endif; ?>
         </div>
         <div class="anchor-event-calendar-title"><?php echo esc_html( $month_label ); ?></div>
         <div class="anchor-event-calendar-nav">
             <?php if ( ! empty( $calendar_next_month ) ) : ?>
-                <button type="button" class="anchor-event-calendar-btn" data-month="<?php echo esc_attr( $calendar_next_month ); ?>" aria-label="<?php echo esc_attr__( 'Next month', 'anchor-schema' ); ?>">&rarr;</button>
+                <button type="button" class="anchor-event-calendar-btn" data-month="<?php echo esc_attr( $calendar_next_month ); ?>" aria-label="<?php echo esc_attr__( 'Next month', 'anchor-schema' ); ?>"><?php echo Anchor_Icons::svg( 'chevron-right' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static SVG. ?></button>
             <?php endif; ?>
         </div>
     </div>

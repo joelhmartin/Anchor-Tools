@@ -494,8 +494,8 @@ class Anchor_Reviews_Display_Module {
             echo '</div>'; // .ard-slider-track
             echo '</div>'; // .ard-slider-viewport
             echo '<div class="ard-slider-nav">';
-            echo '<button type="button" class="ard-slider-prev" aria-label="Previous">&lsaquo;</button>';
-            echo '<button type="button" class="ard-slider-next" aria-label="Next">&rsaquo;</button>';
+            echo '<button type="button" class="ard-slider-prev" aria-label="Previous">' . Anchor_Icons::svg( 'chevron-left' ) . '</button>';
+            echo '<button type="button" class="ard-slider-next" aria-label="Next">' . Anchor_Icons::svg( 'chevron-right' ) . '</button>';
             echo '</div>';
         } else {
             echo '</div>'; // .ard-reviews

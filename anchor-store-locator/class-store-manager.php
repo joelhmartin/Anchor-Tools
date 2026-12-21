@@ -458,7 +458,7 @@ class Store_Manager {
 						placeholder="<?php echo \esc_attr__( 'Search name, owner, address, phone…', 'anchor-schema' ); ?>" />
 					<button type="button" class="asm-search-clear" data-asm-search-clear
 						<?php echo $args['search'] === '' ? 'hidden' : ''; ?>
-						aria-label="<?php echo \esc_attr__( 'Clear search', 'anchor-schema' ); ?>">&times;</button>
+						aria-label="<?php echo \esc_attr__( 'Clear search', 'anchor-schema' ); ?>"><?php echo Anchor_Icons::svg( 'xmark' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static SVG. ?></button>
 				</div>
 
 				<button type="button" class="asm-btn asm-btn--primary" data-asm-action="add">
@@ -769,7 +769,7 @@ class Store_Manager {
 				<div class="asm-pages">
 					<button type="button" class="asm-btn asm-btn--sm" data-asm-page="<?php echo \esc_attr( $args['paged'] - 1 ); ?>"
 						<?php \disabled( $args['paged'] <= 1 ); ?>
-						aria-label="<?php echo \esc_attr__( 'Previous page', 'anchor-schema' ); ?>">&lsaquo;</button>
+						aria-label="<?php echo \esc_attr__( 'Previous page', 'anchor-schema' ); ?>"><?php echo Anchor_Icons::svg( 'chevron-left' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static SVG. ?></button>
 
 					<span class="asm-page-of">
 						<?php
@@ -786,7 +786,7 @@ class Store_Manager {
 
 					<button type="button" class="asm-btn asm-btn--sm" data-asm-page="<?php echo \esc_attr( $args['paged'] + 1 ); ?>"
 						<?php \disabled( $args['paged'] >= $total_pages ); ?>
-						aria-label="<?php echo \esc_attr__( 'Next page', 'anchor-schema' ); ?>">&rsaquo;</button>
+						aria-label="<?php echo \esc_attr__( 'Next page', 'anchor-schema' ); ?>"><?php echo Anchor_Icons::svg( 'chevron-right' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static SVG. ?></button>
 				</div>
 			<?php endif; ?>
 		</div>

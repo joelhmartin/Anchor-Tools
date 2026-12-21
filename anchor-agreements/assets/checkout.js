@@ -81,7 +81,7 @@
 		modal.innerHTML =
 			'<div class="aagr-modal__dialog">' +
 			'<div class="aagr-modal__head"><div><h2 id="aagr-title"></h2><span class="aagr-modal__step"></span> <span class="aagr-modal__version"></span></div>' +
-			'<button type="button" class="aagr-modal__close" aria-label="' + t.close + '">&times;</button></div>' +
+			'<button type="button" class="aagr-modal__close" aria-label="' + t.close + '">' + ((window.AnchorIcons && window.AnchorIcons['xmark']) || '') + '</button></div>' +
 			'<div class="aagr-modal__body"><div class="aagr-modal__doc" tabindex="0"></div>' +
 			'<label class="aagr-modal__field">' + t.name + '<input type="text" name="aagr-name" autocomplete="name" maxlength="120" /></label>' +
 			'<div class="aagr-tabs" role="tablist"><button type="button" class="aagr-tab" data-tab="draw" role="tab" aria-selected="true">' + t.draw + '</button>' +

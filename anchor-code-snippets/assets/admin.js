@@ -128,7 +128,7 @@
         $pageTags.append(
             '<span class="acs-tag" data-id="' + id + '">' +
                 $('<span>').text(title).html() +
-                ' <button type="button" class="acs-tag-remove">&times;</button>' +
+                ' <button type="button" class="acs-tag-remove">' + ((window.AnchorIcons && window.AnchorIcons['xmark']) || '') + '</button>' +
             '</span>'
         );
         syncHiddenInput();

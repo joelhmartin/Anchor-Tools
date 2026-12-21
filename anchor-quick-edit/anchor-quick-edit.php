@@ -197,7 +197,7 @@ class Anchor_Quick_Edit_Module {
             <div class="ac-yqep-modal__panel" role="dialog" aria-modal="true">
                 <div class="ac-yqep-modal__header">
                     <strong>Featured Image Editor</strong>
-                    <button type="button" class="button-link ac-yqep-close" aria-label="Close">&#10005;</button>
+                    <button type="button" class="button-link ac-yqep-close" aria-label="Close"><?php echo \Anchor_Icons::svg( 'xmark' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static SVG. ?></button>
                 </div>
 
                 <div class="ac-yqep-modal__body">

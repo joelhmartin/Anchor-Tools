@@ -539,7 +539,7 @@ class Anchor_Accessibility_Module {
                         <strong><?php esc_html_e( 'Accessibility Menu', 'anchor-schema' ); ?></strong>
                         <small><?php esc_html_e( 'Ctrl+U', 'anchor-schema' ); ?></small>
                     </div>
-                    <button class="anchor-a11y-close" aria-label="<?php esc_attr_e( 'Close', 'anchor-schema' ); ?>">&times;</button>
+                    <button class="anchor-a11y-close" aria-label="<?php esc_attr_e( 'Close', 'anchor-schema' ); ?>"><?php echo \Anchor_Icons::svg( 'xmark' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static SVG. ?></button>
                 </div>
                 <div class="anchor-a11y-body">
                     <?php if ( $feature_flags['profiles'] ) : ?>
@@ -661,7 +661,7 @@ class Anchor_Accessibility_Module {
             <div class="anchor-a11y-modal" id="anchor-a11y-modal-page-structure" hidden role="dialog" aria-modal="true" aria-label="<?php esc_attr_e( 'Page Structure', 'anchor-schema' ); ?>">
                 <div class="anchor-a11y-modal-header">
                     <strong><?php esc_html_e( 'Page Structure', 'anchor-schema' ); ?></strong>
-                    <button type="button" class="anchor-a11y-modal-close" data-close-modal>&times;</button>
+                    <button type="button" class="anchor-a11y-modal-close" data-close-modal><?php echo \Anchor_Icons::svg( 'xmark' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static SVG. ?></button>
                 </div>
                 <div class="anchor-a11y-modal-tabs">
                     <button type="button" class="is-active" data-structure-tab="headings"><?php esc_html_e( 'Headings', 'anchor-schema' ); ?></button>
@@ -678,7 +678,7 @@ class Anchor_Accessibility_Module {
             <div class="anchor-a11y-modal" id="anchor-a11y-modal-dictionary" hidden role="dialog" aria-modal="true" aria-label="<?php esc_attr_e( 'Dictionary', 'anchor-schema' ); ?>">
                 <div class="anchor-a11y-modal-header">
                     <strong><?php esc_html_e( 'Dictionary', 'anchor-schema' ); ?></strong>
-                    <button type="button" class="anchor-a11y-modal-close" data-close-modal>&times;</button>
+                    <button type="button" class="anchor-a11y-modal-close" data-close-modal><?php echo \Anchor_Icons::svg( 'xmark' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static SVG. ?></button>
                 </div>
                 <div class="anchor-a11y-modal-body anchor-a11y-dictionary-body">
                     <form class="anchor-a11y-dictionary-form" data-dictionary-form>
@@ -695,7 +695,7 @@ class Anchor_Accessibility_Module {
             <div class="anchor-a11y-modal" id="anchor-a11y-modal-move-widget" hidden role="dialog" aria-modal="true" aria-label="<?php esc_attr_e( 'Move or Hide Widget', 'anchor-schema' ); ?>">
                 <div class="anchor-a11y-modal-header">
                     <strong><?php esc_html_e( 'Move/Hide Widget', 'anchor-schema' ); ?></strong>
-                    <button type="button" class="anchor-a11y-modal-close" data-close-modal>&times;</button>
+                    <button type="button" class="anchor-a11y-modal-close" data-close-modal><?php echo \Anchor_Icons::svg( 'xmark' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static SVG. ?></button>
                 </div>
                 <div class="anchor-a11y-modal-body">
                     <div class="anchor-a11y-choice-list">

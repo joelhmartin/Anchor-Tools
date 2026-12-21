@@ -564,7 +564,7 @@ class Anchor_Social_Feed_Module {
         // renders, so pages without a feed don't pay for the assets. Late-enqueued
         // styles print in the footer, which also keeps them off the critical path.
         wp_register_style('asf-front', Anchor_Asset_Loader::url('anchor-social-feed/assets/anchor-social-feed.css'), [], '1.1.0');
-        wp_register_script('asf-front', Anchor_Asset_Loader::url('anchor-social-feed/assets/anchor-social-feed.js'), [], '1.0.0', true);
+        wp_register_script('asf-front', Anchor_Asset_Loader::url('anchor-social-feed/assets/anchor-social-feed.js'), ['anchor-icons'], '1.0.0', true);
     }
 
     /* ══════════════════════════════════════════════════════════

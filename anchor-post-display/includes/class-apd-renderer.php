@@ -106,8 +106,8 @@ class Anchor_APD_Renderer {
             $h  = '</div></div>'; // .track + .viewport
             if ( $arrows ) {
                 $h .= '<div class="anchor-post-slider-nav">';
-                $h .= '<button type="button" class="anchor-post-slider-btn anchor-post-slider-prev" aria-label="' . esc_attr__( 'Previous posts', 'anchor-schema' ) . '">&lsaquo;</button>';
-                $h .= '<button type="button" class="anchor-post-slider-btn anchor-post-slider-next" aria-label="' . esc_attr__( 'Next posts', 'anchor-schema' ) . '">&rsaquo;</button>';
+                $h .= '<button type="button" class="anchor-post-slider-btn anchor-post-slider-prev" aria-label="' . esc_attr__( 'Previous posts', 'anchor-schema' ) . '">' . \Anchor_Icons::svg( 'chevron-left' ) . '</button>';
+                $h .= '<button type="button" class="anchor-post-slider-btn anchor-post-slider-next" aria-label="' . esc_attr__( 'Next posts', 'anchor-schema' ) . '">' . \Anchor_Icons::svg( 'chevron-right' ) . '</button>';
                 $h .= '</div>';
             }
             if ( $dots ) {

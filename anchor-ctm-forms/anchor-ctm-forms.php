@@ -2695,7 +2695,7 @@ PROMPT;
                 var overlay = document.createElement('div');
                 overlay.className = 'ctm-thankyou-overlay';
                 overlay.innerHTML = '<div class="ctm-thankyou-box">'
-                    + '<button type="button" class="ctm-thankyou-close" aria-label="Close">&times;</button>'
+                    + '<button type="button" class="ctm-thankyou-close" aria-label="Close"><?php echo \Anchor_Icons::svg( 'xmark' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static SVG. ?></button>'
                     + '<div class="ctm-thankyou-body">' + html + '</div>'
                     + '</div>';
                 document.body.appendChild(overlay);

@@ -42,7 +42,7 @@
                     const items = group.docs.map(d => `
                         <span class="afm__pill">
                             ${esc(d.title)}
-                            ${AnchorFM.isAdmin ? `<button type="button" class="afm__pillClose" data-afm-doc-remove="${d.fileId}" data-afm-doc-product="${group.id}" aria-label="Remove">×</button>` : ''}
+                            ${AnchorFM.isAdmin ? `<button type="button" class="afm__pillClose" data-afm-doc-remove="${d.fileId}" data-afm-doc-product="${group.id}" aria-label="Remove">${(window.AnchorIcons && window.AnchorIcons['xmark']) || ''}</button>` : ''}
                         </span>
                     `).join('');
                     return `

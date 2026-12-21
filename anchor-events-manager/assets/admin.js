@@ -265,7 +265,7 @@
         type: 'button',
         'class': 'anchor-event-gallery-remove',
         'aria-label': 'Remove image',
-        html: '&times;'
+        html: (window.AnchorIcons && window.AnchorIcons['xmark']) || ''
       }).appendTo($li);
       $list.append($li);
     }

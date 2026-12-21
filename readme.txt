@@ -24,6 +24,10 @@ Usage:
 
 == Changelog ==
 
+= 3.53.1 =
+* Every icon-only close, remove, dismiss, clear and previous/next button in the plugin is now an SVG icon (Font Awesome Free xmark and chevrons, inlined, so no icon font is downloaded) instead of the text characters ×, ‹, ›, ← and →: Gallery (lightbox, theater, side panel, inline player, admin), Universal Popups, Accessibility widget, Events (lightbox, gallery, calendar, admin and manager), Agreements checkout, Compliance preferences, CTM Forms thank-you popup, Library file manager, Post Display slider, Quick Edit, Reviews slider, Social Feed, Store Locator, Code Snippets and Announcements. They come from one shared source, includes/class-anchor-icons.php (PHP Anchor_Icons::svg(), JS window.AnchorIcons through the 'anchor-icons' script handle). Text links such as "← Back" and breadcrumb separators are unchanged.
+* Universal Popups: a video card ([anchor_popup]) opens its popup again on pages that have the card but not the popup's trigger class. Since the "skip popups whose trigger isn't on the page" check, those cards did nothing when clicked.
+
 = 3.53.0 =
 * Anchor Gallery, "Featured + Thumbs" layout: new "Thumbnails Visible" setting (default 3) shows that many thumbnail cards across under the featured item, with no scrollbar. Drag the strip with the mouse (it snaps to a card), or use the prev/next arrows, which hide when everything fits and disable at either end. A click that ends a drag no longer opens a video.
 * Anchor Gallery: the Title Position setting now applies to the Featured + Thumbs layouts too, so the featured title can be hidden. When shown, it uses the page's text colour on a transparent background instead of a fixed dark panel.

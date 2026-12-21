@@ -248,7 +248,7 @@
       +   '<div class="anchor-builder__item-actions">'
       +     '<button type="button" class="button avg-edit-item">Edit</button>'
       +     '<button type="button" class="button avg-duplicate-item" aria-label="Duplicate">&#x2398;</button>'
-      +     '<button type="button" class="button button-link-delete avg-remove-video" aria-label="Remove">&times;</button>'
+      +     '<button type="button" class="button button-link-delete avg-remove-video" aria-label="Remove">' + ((window.AnchorIcons && window.AnchorIcons['xmark']) || '') + '</button>'
       +   '</div>'
       +   '<select name="'+ prefix +'[type]" class="avg-item-type" style="display:none">'
       +     '<option value="video"'+  (t === 'video'  ? ' selected' : '') +'>Video</option>'

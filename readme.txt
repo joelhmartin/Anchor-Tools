@@ -24,6 +24,10 @@ Usage:
 
 == Changelog ==
 
+= 3.53.0 =
+* Anchor Gallery, "Featured + Thumbs" layout: new "Thumbnails Visible" setting (default 3) shows that many thumbnail cards across under the featured item, with no scrollbar. Drag the strip with the mouse (it snaps to a card), or use the prev/next arrows, which hide when everything fits and disable at either end. A click that ends a drag no longer opens a video.
+* Anchor Gallery: the Title Position setting now applies to the Featured + Thumbs layouts too, so the featured title can be hidden. When shown, it uses the page's text colour on a transparent background instead of a fixed dark panel.
+
 = 3.52.0 =
 * Store Locator: the search bar also matches part of a centre or doctor name (e.g. "gunn", "st lou"), one bar instead of two; typed cities/ZIPs fall back to Places when the Geocoding API is not enabled on the key.
 

@@ -24,6 +24,10 @@ Usage:
 
 == Changelog ==
 
+= 3.54.2 =
+* Compliance: for visitors in opt-out regions (the US), the banner now shows only Customize and Accept All. The "Do Not Sell or Share My Personal Information" opt-out is in the preferences panel behind Customize, now always under that exact wording (cached pages used to show it as "Reject All" there). Strict regions (EU, UK) keep Customize, Reject All and Accept All, all the same size.
+* Compliance: in opt-out regions the re-open button is now a labelled "Your Privacy Choices" button with the California opt-out icon (the blue toggle with a check and an X). It is the alternative opt-out link the California rules allow, so it shows on every page once the banner is closed, even on sites that switched the consent pill off, and it still moves out of the way of chat and accessibility buttons. The [anchor_consent_link] shortcode gets the same label and icon there, unless the site gave it its own wording. Strict regions keep the small "Cookie Settings" button. The label can be changed under Compliance → Content ("Choices Label").
+
 = 3.54.1 =
 * Compliance: the consent banner is now a slim strip centred at the bottom of the page (the new "Tab" layout), instead of the large card in the bottom-left corner. It holds the short message, Accept All, Customize and, for US visitors, the full "Do Not Sell or Share My Personal Information" link (in strict regions, Reject All, the same size as Accept All). On phones it spans the width with the buttons on a second row. Sites still on the old default (floating card, bottom left) switch to the tab on update; sites that picked another layout keep it, and the card stays available under Compliance → Appearance.
 * Compliance: the banner and the re-open button no longer cover other fixed buttons such as the Anchor accessibility button, chat bubbles, "Text us" buttons or sticky call bars. On wide screens the banner moves sideways between them; on phones it sits just above them. The re-open button moves to the other corner, or above the widget when both corners are taken. This applies to every bottom layout.

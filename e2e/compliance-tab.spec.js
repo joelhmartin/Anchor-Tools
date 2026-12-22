@@ -94,7 +94,7 @@ async function settled(page, sel) {
 test.describe('tab layout, US visitor (opt-out notice)', () => {
   test.use({ timezoneId: 'America/Chicago' });
 
-  test('renders centred and compact at 1440x900, with the statutory link in full', async ({ page }) => {
+  test('renders centred and compact at 1440x900', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.addInitScript(WIDGETS);
     await page.goto(seed.compliance_page_url);
@@ -116,10 +116,9 @@ test.describe('tab layout, US visitor (opt-out notice)', () => {
     const scrim = await page.evaluate(() => getComputedStyle(document.getElementById('anchor-cmp'), '::before').content);
     expect(['none', 'normal']).toContain(scrim);
 
-    // CPRA wording, verbatim and visible.
-    const dns = page.locator('#anchor-cmp-banner [data-anchor-action="reject-all"]');
-    await expect(dns).toBeVisible();
-    await expect(dns).toHaveText('Do Not Sell or Share My Personal Information');
+    // 3.54.2: Customize + Accept only; the opt-out is in the preference
+    // center (see compliance-privacy-choices.spec.js).
+    await expect(page.locator('#anchor-cmp-banner [data-anchor-action="reject-all"]')).toBeHidden();
     await expect(page.locator('#anchor-cmp-banner [data-anchor-action="customize"]')).toBeVisible();
     await expect(page.locator('#anchor-cmp-banner [data-anchor-action="accept-all"]')).toBeVisible();
 
@@ -187,7 +186,7 @@ test.describe('tab layout, US visitor (opt-out notice)', () => {
     expect(hitId).toBe('page');
   });
 
-  test('Accept, Customize and Do Not Sell all still work from the tab', async ({ page, context }) => {
+  test('Customize, Do Not Sell (in the preference center) and Accept all still work', async ({ page, context }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(seed.compliance_page_url);
 
@@ -197,8 +196,9 @@ test.describe('tab layout, US visitor (opt-out notice)', () => {
     await page.locator('#anchor-cmp-prefs [data-anchor-action="close"]').click();
     await expect(page.locator('#anchor-cmp-banner')).toBeVisible();
 
-    // Do Not Sell: an opt-out record, no analytics/marketing.
-    await page.click('#anchor-cmp-banner [data-anchor-action="reject-all"]');
+    // Do Not Sell, from the preference center: no analytics/marketing.
+    await page.click('#anchor-cmp-banner [data-anchor-action="customize"]');
+    await page.click('#anchor-cmp-prefs [data-anchor-action="reject-all"]');
     await expect(page.locator('#anchor-cmp-banner')).toBeHidden();
     let cookie = await readConsentCookie(context);
     expect(cookie).not.toBeNull();

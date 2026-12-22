@@ -95,6 +95,9 @@ class Anchor_Compliance_Settings {
 				'save_label'      => __( 'Save Preferences', 'anchor-schema' ),
 				'notice_body'     => __( 'We use cookies and similar technologies. You may opt out of the sale or sharing of your personal information.', 'anchor-schema' ),
 				'dns_label'       => __( 'Do Not Sell or Share My Personal Information', 'anchor-schema' ),
+				// Opt-out regions: the re-open button's label (3.54.2), the
+				// Cal. Code Regs. tit. 11 § 7015(b) alternative opt-out link.
+				'choices_label'   => __( 'Your Privacy Choices', 'anchor-schema' ),
 
 				// Read by the front-end runtime only (never server-rendered).
 				// They reach it through payload()['i18n'], which is this whole
@@ -311,6 +314,7 @@ class Anchor_Compliance_Settings {
 			'dns_confirmation',
 			'placeholder_text',
 			'placeholder_button',
+			'choices_label',
 		];
 		// D024: blank is a value. A field the admin deliberately emptied stays
 		// empty (renders nothing); only a key that never arrived at all — a
@@ -916,7 +920,7 @@ class Anchor_Compliance_Settings {
 	private function pill_disabled_warning() {
 		return '<div class="notice notice-warning inline anchor-cmp-pill-warning"><p>' . sprintf(
 			/* translators: %s: the [anchor_consent_link] shortcode. */
-			esc_html__( 'The consent pill is disabled. Visitors who have already made a choice will have NO way to reopen the preference center unless you place the %s shortcode somewhere every visitor can reach (for example the footer or your privacy policy page). Saving is not blocked — but do not leave the site without one of the two.', 'anchor-schema' ),
+			esc_html__( 'The consent pill is disabled. Visitors in strict regions (EU, UK) who have already made a choice will have NO way to reopen the preference center unless you place the %s shortcode somewhere every visitor can reach (for example the footer or your privacy policy page). Saving is not blocked — but do not leave the site without one of the two. In opt-out regions (US) the "Your Privacy Choices" button still shows, because the opt-out link must be on every page.', 'anchor-schema' ),
 			'<code>[anchor_consent_link]</code>'
 		) . '</p></div>';
 	}

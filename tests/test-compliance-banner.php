@@ -393,7 +393,7 @@ class Test_Compliance_Banner extends WP_UnitTestCase {
 
 		$this->assertEqualsCanonicalizing(
 			[
-				'notice_body', 'dns_label', 'saved_message', 'unblocked_message',
+				'notice_body', 'dns_label', 'choices_label', 'saved_message', 'unblocked_message',
 				'gpc_message', 'dns_confirmation', 'placeholder_text', 'placeholder_button',
 				'save_error',
 			],
@@ -543,12 +543,26 @@ class Test_Compliance_Banner extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'anchor-cmp-footer-links', ob_get_clean() );
 	}
 
-	/** [F017] show_pill=false must suppress the re-entry pill entirely. */
-	public function test_render_omits_pill_when_show_pill_disabled() {
+	/**
+	 * [F017, revised 3.54.2] show_pill=false suppresses the strict-region
+	 * pill. The button is still printed, hidden and marked optout-only, so
+	 * the runtime can show it as "Your Privacy Choices" in opt-out regions
+	 * (the § 7015 opt-out link must be on every page there).
+	 */
+	public function test_render_marks_pill_optout_only_when_show_pill_disabled() {
 		update_option( Anchor_Compliance_Module::OPTION_KEY, [ 'appearance' => [ 'show_pill' => false ] ], false );
 		ob_start();
 		$this->banner()->render();
-		$this->assertStringNotContainsString( 'anchor-cmp-pill', ob_get_clean() );
+		$html = ob_get_clean();
+		$this->assertMatchesRegularExpression( '/<button[^>]*class="anchor-cmp-pill[^>]*data-acmp-optout-only="1"[^>]*hidden>/', $html );
+	}
+
+	public function test_render_pill_is_not_optout_only_by_default() {
+		ob_start();
+		$this->banner()->render();
+		$html = ob_get_clean();
+		$this->assertStringContainsString( 'anchor-cmp-pill', $html );
+		$this->assertStringNotContainsString( 'data-acmp-optout-only', $html );
 	}
 
 	/* -----------------------------------------------------------------

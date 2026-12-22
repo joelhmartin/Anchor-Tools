@@ -176,6 +176,8 @@ class Anchor_Compliance_Banner {
 				array_flip( [
 					'notice_body',
 					'dns_label',
+					// The re-open button's label in opt-out regions (3.54.2).
+					'choices_label',
 					'saved_message',
 					'unblocked_message',
 					'gpc_message',
@@ -703,13 +705,23 @@ class Anchor_Compliance_Banner {
 		echo '</div>'; // #anchor-cmp-prefs
 
 		// ── Floating re-entry pill ────────────────────────────────────
-		if ( ! empty( $appearance['show_pill'] ) ) {
-			printf(
-				'<button type="button" class="anchor-cmp-pill anchor-cmp-pill--%2$s" data-anchor-action="open-preferences" aria-label="%1$s"><span class="anchor-cmp-sr-only">%1$s</span></button>',
-				esc_attr__( 'Cookie Settings', 'anchor-schema' ),
-				esc_attr( $appearance['pill_position'] )
-			);
-		}
+		// Strict regions: the icon-only "Cookie Settings" button, only when
+		// appearance.show_pill is on (F017). Opt-out regions (3.54.2): the
+		// runtime turns it into the labelled "Your Privacy Choices" button
+		// with the CPPA opt-out icon (applyChoicesLabel() in frontend.js).
+		// That button is the alternative opt-out link of Cal. Code Regs.
+		// tit. 11 § 7015, which must be conspicuous on every page, so it is
+		// printed even with show_pill off — marked optout-only and hidden,
+		// and the runtime shows it in opt-out posture only. The posture is
+		// decided in the browser on a cached page, so the server cannot
+		// leave it out by region.
+		$pill_optout_only = empty( $appearance['show_pill'] );
+		printf(
+			'<button type="button" class="anchor-cmp-pill anchor-cmp-pill--%2$s" data-anchor-action="open-preferences" aria-label="%1$s"%3$s hidden><span class="anchor-cmp-sr-only">%1$s</span></button>',
+			esc_attr__( 'Cookie Settings', 'anchor-schema' ),
+			esc_attr( $appearance['pill_position'] ),
+			$pill_optout_only ? ' data-acmp-optout-only="1"' : ''
+		);
 
 		// Announcements for the JS runtime (e.g. "Preferences saved").
 		echo '<div id="anchor-cmp-live" class="anchor-cmp-sr-only" aria-live="polite" aria-atomic="true"></div>';
@@ -731,11 +743,16 @@ class Anchor_Compliance_Banner {
 			(array) $atts,
 			'anchor_consent_link'
 		);
-		$text = apply_filters( 'anchor_compliance_consent_link_text', $atts['text'] );
+		$default_text = __( 'Cookie Preferences', 'anchor-schema' );
+		$text         = apply_filters( 'anchor_compliance_consent_link_text', $atts['text'] );
 
+		// A link still carrying the shipped wording is relabelled "Your
+		// Privacy Choices" (with the CPPA icon) by the runtime in opt-out
+		// regions; a site's own wording is left alone.
 		return sprintf(
-			'<button type="button" class="anchor-cmp-link" data-anchor-action="open-preferences">%s</button>',
-			esc_html( $text )
+			'<button type="button" class="anchor-cmp-link" data-anchor-action="open-preferences"%2$s>%1$s</button>',
+			esc_html( $text ),
+			( $text === $default_text ) ? ' data-acmp-choices="1"' : ''
 		);
 	}
 

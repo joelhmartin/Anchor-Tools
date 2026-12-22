@@ -1348,9 +1348,11 @@
 		setStrictGate(false);
 		setHidden(banner, true);
 		setHidden(prefs, true);
-		if (pill) { setHidden(pill, false); }
+		applyChoicesLabel();
+		var showPill = pillWanted();
+		if (pill) { setHidden(pill, !showPill); }
 
-		var keepRoot = !!(pill && pillInsideRoot);
+		var keepRoot = !!(showPill && pillInsideRoot);
 		setHidden(root, !keepRoot);
 		if (root.classList) {
 			if (keepRoot) {
@@ -2291,10 +2293,93 @@
 			}
 		}
 
+		// 3.54.2 (owner): the opt-out banner carries Customize + Accept
+		// only. The sale/share opt-out lives in the preference center
+		// (Customize), labelled with the statutory wording, and after a
+		// choice behind the "Your Privacy Choices" button. Hidden, not
+		// removed: the element contract of the banner stays the same.
 		var reject = qs('[data-anchor-action="reject-all"]', banner);
-		if (reject && I18N.dns_label) {
-			reject.innerHTML = I18N.dns_label;
+		if (reject) {
+			setHidden(reject, true);
 		}
+
+		// The preference center's opt-out button: a cached strict page
+		// was rendered with the strict "Reject All" label; give it the
+		// statutory wording a server-rendered opt-out page already has.
+		var prefsReject = prefs ? qs('.anchor-cmp-prefs-actions [data-anchor-action="reject-all"]', prefs) : null;
+		if (prefsReject && I18N.dns_label) {
+			prefsReject.innerHTML = I18N.dns_label;
+		}
+	}
+
+	/* --- "Your Privacy Choices" (opt-out regions, 3.54.2) --------------- */
+
+	/**
+	 * The CPPA opt-out icon (Cal. Code Regs. tit. 11 § 7015(b)): a blue
+	 * toggle, white side with a blue check, blue side with a white X. Drawn
+	 * inline at its 30x14 proportions; the official colours are kept on
+	 * purpose (it is a recognised mark, not a themed glyph).
+	 */
+	var CHOICES_ICON = '<svg class="anchor-cmp-choices-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 14" ' +
+		'width="30" height="14" aria-hidden="true" focusable="false">' +
+		'<rect x=".5" y=".5" width="29" height="13" rx="6.5" fill="#fff" stroke="#06f"/>' +
+		'<path d="M17.6 .5H23a6.5 6.5 0 0 1 0 13h-9.4z" fill="#06f"/>' +
+		'<path d="M5.4 7.3l2.2 2.2 4.2-4.8" fill="none" stroke="#06f" stroke-width="1.6" ' +
+		'stroke-linecap="round" stroke-linejoin="round"/>' +
+		'<path d="M20 4.6l4.6 4.8M24.6 4.6L20 9.4" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>' +
+		'</svg>';
+
+	/**
+	 * Is this visitor in an opt-out region, for the LABEL of the re-open
+	 * button? The effective posture decides it. One extra case: a visitor
+	 * who chose on an earlier page gets the server's geo posture, which on
+	 * a host that passes no country header is the strict fallback; there
+	 * the timezone tier decides the label only. Nothing is granted by it.
+	 */
+	function choicesRegion() {
+		if ('optout' === posture) { return true; }
+		return hasChoice && !!D.allowClientRelax && false === clientCountryIsStrict();
+	}
+
+	function choicesLabelHtml() {
+		var label = document.createElement('span');
+		label.className = 'anchor-cmp-choices-label';
+		label.textContent = i18nText('choices_label', 'Your Privacy Choices');
+		return CHOICES_ICON + label.outerHTML;
+	}
+
+	/**
+	 * Opt-out regions: the re-open pill and any [anchor_consent_link] still
+	 * carrying the shipped wording become "Your Privacy Choices" with the
+	 * CPPA icon — the § 7015 alternative opt-out link. Idempotent.
+	 */
+	function applyChoicesLabel() {
+		if (!choicesRegion()) { return; }
+		if (pill && pill.classList && !pill.classList.contains('anchor-cmp-pill--choices')) {
+			pill.classList.add('anchor-cmp-pill--choices');
+			// The visible text names the button now (WCAG 2.5.3).
+			pill.removeAttribute('aria-label');
+			pill.innerHTML = choicesLabelHtml();
+		}
+		each(qsa('.anchor-cmp-link[data-acmp-choices="1"]'), function (link) {
+			if (link.classList && !link.classList.contains('anchor-cmp-link--choices')) {
+				link.classList.add('anchor-cmp-link--choices');
+				link.innerHTML = choicesLabelHtml();
+			}
+		});
+	}
+
+	/**
+	 * Whether the pill may show. A site with show_pill off still gets it in
+	 * opt-out regions (class-banner.php marks it optout-only), because the
+	 * opt-out link must be on every page there.
+	 */
+	function pillWanted() {
+		if (!pill) { return false; }
+		if ('1' === pill.getAttribute('data-acmp-optout-only')) {
+			return choicesRegion();
+		}
+		return true;
 	}
 
 	/* ===================================================================
@@ -2681,6 +2766,8 @@
 		if (gpcClientOnly) {
 			applyClientGpc();
 		}
+
+		applyChoicesLabel();
 
 		if (choiceMade()) {
 			// Decided already. A panel still open after an unpersisted choice

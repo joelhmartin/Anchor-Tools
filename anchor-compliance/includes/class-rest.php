@@ -3,9 +3,13 @@
  * Anchor Compliance — REST surface.
  *
  * The consent cookie is written client-side so full-page caches are never
- * involved in the consent decision; this endpoint exists only to author the
- * server-side audit record of that choice. It does not set cookies, does
- * not decide consent, and does not gate anything.
+ * involved in the consent decision. Two routes:
+ *
+ * - POST /consent authors the server-side audit record of a choice. It does
+ *   not set cookies, does not decide consent, and does not gate anything.
+ * - GET /posture tells the runtime on a cache-friendly (shared strict) page
+ *   which posture this visitor really gets, from the edge country header
+ *   only. See Anchor_Compliance_Page_Posture.
  */
 
 if ( ! defined( 'ABSPATH' ) ) { exit; }
@@ -29,6 +33,15 @@ class Anchor_Compliance_Rest {
 	}
 
 	public function register_routes() {
+		register_rest_route( self::NAMESPACE, '/posture', [
+			'methods'             => 'GET',
+			// Public on purpose: every anonymous visitor on a cached page asks
+			// it. It reads only this request's own headers, writes nothing,
+			// makes no outbound call, and returns one word about the caller.
+			'permission_callback' => '__return_true',
+			'callback'            => [ $this, 'handle_posture' ],
+		] );
+
 		register_rest_route( self::NAMESPACE, '/consent', [
 			'methods'             => 'POST',
 			// Public and unauthenticated on purpose: anonymous visitors must be
@@ -95,6 +108,39 @@ class Anchor_Compliance_Rest {
 				],
 			],
 		] );
+	}
+
+	/**
+	 * The real posture for the requesting visitor.
+	 *
+	 * Tier 1 only (edge country headers under the configured trust mode):
+	 * country( true ) never falls through to the metered tier-2 IP API, so
+	 * looping on this public route cannot mint paid lookups or per-/24 cache
+	 * rows. Kinsta passes CF-IPCountry, which the default 'edge' trust mode
+	 * honors; a forged header only changes the forger's own banner.
+	 *
+	 * `known` is false when no trusted header gave a country; `posture` is
+	 * then the configured unknown_fallback, and the runtime may consult its
+	 * timezone tier (only when allow_client_relax is on, and only to relax).
+	 *
+	 * The answer differs per visitor, so it must never be cached: no-store on
+	 * the response and DONOTCACHEPAGE for plugin page caches.
+	 */
+	public function handle_posture() {
+		$country = $this->geo->country( true );
+
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true );
+		}
+
+		$response = rest_ensure_response( [
+			'posture' => $this->geo->posture(),
+			'known'   => null !== $country,
+		] );
+		$response->header( 'Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0' );
+		$response->header( 'Pragma', 'no-cache' );
+
+		return $response;
 	}
 
 	public function handle_consent( WP_REST_Request $request ) {

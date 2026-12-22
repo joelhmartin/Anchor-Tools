@@ -1106,6 +1106,10 @@
 	var hasChoice = false;   // a consent cookie exists for this policy version
 	var posture = 'strict';  // effective posture after the relax tier
 	var relaxed = false;
+	var awaitingPosture = false; // cache-friendly page, real posture not known yet
+	var domReady = false;        // boot() has run
+	var presented = false;       // present() has run
+	var POSTURE_UI_WAIT_MS = 1500; // how long the banner waits for a pending posture answer
 
 	function cacheDom() {
 		root = document.getElementById('anchor-cmp');
@@ -2256,32 +2260,146 @@
 			return;
 		}
 
-		// --- Strict, with no stored choice. Consider the relax tier. -----
+		// --- Strict, with no stored choice. ------------------------------
 		//
-		// GUARD: clientCountryIsStrict() is consulted here and NOWHERE else.
-		// It can only ever move strict -> optout. It is never reachable when
-		// D.posture is already 'optout', because a false negative there would
-		// TIGHTEN nothing but a false positive would be meaningless, while
-		// the reverse mistake — relaxing a genuinely strict visitor — is the
-		// only one that creates a compliance failure. Constraining the call
-		// site to this single branch makes that direction structural rather
-		// than a matter of reading the function body correctly.
-		//
-		// It is also skipped when GPC is present: a visitor who has asked not
-		// to be tracked gets no provisional grant regardless of geography.
-		if (D.allowClientRelax && !gpcActive && null === stored) {
-			if (false === clientCountryIsStrict()) {
-				relaxed = true;
-				posture = 'optout';
-				// Provisional only. NO cookie is written — the visitor has
-				// made no choice, and a cookie would suppress the notice on
-				// every subsequent page.
-				state = applyGpc(mapFromList(null, true));
+		// Cache-friendly page: the server printed the shared strict variant
+		// for EVERY undecided visitor, so D.posture is only a placeholder.
+		// The head bootstrap (assets/posture.js) asks the uncached posture
+		// route; use its answer if it is already in (sessionStorage hit or a
+		// fast response), otherwise stay strict and apply it on arrival in
+		// onLatePosture().
+		var source = deferredPostureSource();
+		if (source) {
+			source.request(); // no-op if started; starts it when an invalid cookie made the bootstrap hold off
+			if (!source.result) {
+				awaitingPosture = true;
+			} else if ('optout' === decidePosture(source.result)) {
+				relaxToOptout();
+				rememberOptout();
 				return;
 			}
+			state = applyGpc(blankState());
+			return;
+		}
+
+		// Server-decided strict page (legacy mode, or the bootstrap was
+		// stripped by an optimizer): only the relax tier can loosen it.
+		if (timezoneRelaxes()) {
+			relaxToOptout();
+			return;
 		}
 
 		state = applyGpc(blankState());
+	}
+
+	/**
+	 * The head bootstrap's posture handle on a cache-friendly page, or null
+	 * when this page's posture was decided by the server.
+	 */
+	function deferredPostureSource() {
+		var source = window.AnchorCompliancePosture;
+		if (true !== D.postureDeferred || !source || typeof source.on !== 'function' || typeof source.request !== 'function') {
+			return null;
+		}
+		return source;
+	}
+
+	/**
+	 * The relax tier (tier 3), for a page that is strict with no stored
+	 * choice.
+	 *
+	 * GUARD: clientCountryIsStrict() is consulted here and NOWHERE else. It
+	 * can only ever move strict -> optout, and this helper is only reached
+	 * from strict states (resolveInitialState's strict branch, and
+	 * decidePosture() when the server could NOT tell the country). A false
+	 * negative tightens nothing; relaxing a genuinely strict visitor is the
+	 * only mistake that creates a compliance failure, and a server-confirmed
+	 * country always outranks this heuristic.
+	 *
+	 * It is also skipped when GPC is present: a visitor who has asked not to
+	 * be tracked gets no provisional grant on a guess about geography.
+	 */
+	function timezoneRelaxes() {
+		return !!D.allowClientRelax && !gpcActive && false === clientCountryIsStrict();
+	}
+
+	/**
+	 * The posture a cache-friendly page should take for a posture-route
+	 * answer: a confirmed opt-out relaxes (GPC still applies on top, through
+	 * applyGpc, exactly as it would on a server-rendered opt-out page); a
+	 * confirmed strict stays strict; an unknown answer (no trusted country
+	 * header, or the request failed) falls back to the timezone tier.
+	 *
+	 * @param {{posture:string, known:boolean}} result
+	 * @return {string} 'optout' | 'strict'
+	 */
+	function decidePosture(result) {
+		if (result && 'optout' === result.posture) { return 'optout'; }
+		if (result && true === result.known) { return 'strict'; }
+		return timezoneRelaxes() ? 'optout' : 'strict';
+	}
+
+	/**
+	 * Keep this session's opt-out decision for the head bootstrap, so the
+	 * next page grants Consent Mode from <head> without a round trip. Matters
+	 * most on hosts that pass no country header (e.g. SiteGround): there the
+	 * server always answers "unknown" and only the timezone tier, which runs
+	 * here in the footer, can relax. sessionStorage in an opt-out posture is
+	 * the same lawful-on-first-paint storage first-touch uses.
+	 */
+	function rememberOptout() {
+		var source = deferredPostureSource();
+		if (source && typeof source.remember === 'function') {
+			try { source.remember(); } catch (e) { /* storage blocked */ }
+		}
+	}
+
+	/**
+	 * Provisional opt-out state for an undecided visitor. NO cookie is
+	 * written: the visitor has made no choice, and a cookie would suppress
+	 * the notice on every subsequent page.
+	 */
+	function relaxToOptout() {
+		relaxed = true;
+		posture = 'optout';
+		state = applyGpc(mapFromList(null, true));
+	}
+
+	/**
+	 * The posture answer arrived after the runtime booted strict. Strict and
+	 * unknown answers leave everything as it is. An opt-out answer does at
+	 * runtime what an opt-out first paint would have done: first-touch,
+	 * activation of the blocked tags, the Consent Mode update, then the UI
+	 * (the banner is still waiting unless present() already timed out).
+	 */
+	function onLatePosture(result) {
+		awaitingPosture = false;
+
+		if (!hasChoice && 'optout' === decidePosture(result)) {
+			relaxToOptout();
+			rememberOptout();
+			persistFirstTouch();
+			activate(grantedList());
+			syncObserver();
+			pushConsentMode();
+			// consentId null: a provisional posture grant, no recorded choice.
+			notifyChange(null);
+			if (presented) { downgradeToNotice(); }
+		}
+
+		present();
+	}
+
+	/**
+	 * present() timed out and showed the strict gate before the opt-out
+	 * answer came in: turn the gate into the notice the visitor should have
+	 * had, the same fixups present() applies to an opt-out page.
+	 */
+	function downgradeToNotice() {
+		applyNoticeCopy();
+		setStrictGate(false);
+		if (openDialog === banner) { releaseFocus(); }
+		if (gpcClientOnly) { applyClientGpc(); }
 	}
 
 	/**
@@ -2336,40 +2454,31 @@
 		}
 
 		refreshCheckboxes();
+		domReady = true;
 
-		/* --- GPC, client-side only ----------------------------------- */
+		if (awaitingPosture) {
+			// Cache-friendly page whose posture answer is still in flight.
+			// Scripts stay blocked meanwhile; only the banner waits, so a US
+			// visitor never sees the strict gate flash before the notice.
+			// onLatePosture() presents as soon as the answer lands; this
+			// timer presents the strict gate if it is slow, and a late
+			// opt-out answer then downgrades it (downgradeToNotice).
+			window.setTimeout(present, POSTURE_UI_WAIT_MS);
+			return;
+		}
+
+		present();
+	}
+
+	/**
+	 * Show the right banner for the settled posture. Runs once, after boot().
+	 */
+	function present() {
+		if (presented || !domReady || !root) { return; }
+		presented = true;
+
 		if (gpcClientOnly) {
-			showGpcNotice();
-
-			var revoking = hasChoice && storedGrantedTracking();
-			if (revoking) {
-				// A stored choice granted analytics or marketing and the
-				// browser is now signalling GPC. That is a genuine change of
-				// state, so it is written, swept and recorded.
-				//
-				// GPC revokes ONLY analytics and marketing. Whatever the
-				// visitor decided about `functional` is carried through
-				// untouched — force-granting it here would turn a withdrawal
-				// signal into a grant the visitor never gave. dnsGrantSet()
-				// is exactly that shape, shared with the do-not-sell link.
-				setConsent(dnsGrantSet(), 'gpc', { silent: true });
-				announce(i18nText('gpc_message', 'Your Global Privacy Control signal has been honored.'));
-			} else if ('optout' === posture && !hasChoice) {
-				// A definitive opt-out for this visitor. Recording it stops
-				// the notice reappearing on every page. Same shared grant
-				// set: functional is default-granted in this posture, so
-				// dnsGrantSet() preserves it — and would equally preserve a
-				// denial if one somehow existed in state.
-				setConsent(dnsGrantSet(), 'gpc', { silent: true });
-				announce(i18nText('gpc_message', 'Your Global Privacy Control signal has been honored.'));
-			} else {
-				// Strict posture with nothing stored: analytics and marketing
-				// are already denied by default, so there is nothing to
-				// change and nothing worth logging once per pageview. The
-				// banner still shows, because functional consent is still an
-				// open question.
-				announce(i18nText('gpc_message', 'Your Global Privacy Control signal has been honored.'));
-			}
+			applyClientGpc();
 		}
 
 		if (hasChoice) {
@@ -2404,6 +2513,46 @@
 		// Opt-out posture deliberately does NOT steal focus. The notice is
 		// informational; hijacking the caret on every landing page would be
 		// worse for accessibility than leaving it where the visitor put it.
+	}
+
+	/**
+	 * GPC seen by the browser but not by the server (a cached page, or a
+	 * signal the origin never received). Uses the CURRENT posture, so it
+	 * runs from present() and again from downgradeToNotice() when a late
+	 * posture answer relaxes the page.
+	 */
+	function applyClientGpc() {
+		showGpcNotice();
+
+		var revoking = hasChoice && storedGrantedTracking();
+		if (revoking) {
+			// A stored choice granted analytics or marketing and the
+			// browser is now signalling GPC. That is a genuine change of
+			// state, so it is written, swept and recorded.
+			//
+			// GPC revokes ONLY analytics and marketing. Whatever the
+			// visitor decided about `functional` is carried through
+			// untouched — force-granting it here would turn a withdrawal
+			// signal into a grant the visitor never gave. dnsGrantSet()
+			// is exactly that shape, shared with the do-not-sell link.
+			setConsent(dnsGrantSet(), 'gpc', { silent: true });
+			announce(i18nText('gpc_message', 'Your Global Privacy Control signal has been honored.'));
+		} else if ('optout' === posture && !hasChoice) {
+			// A definitive opt-out for this visitor. Recording it stops
+			// the notice reappearing on every page. Same shared grant
+			// set: functional is default-granted in this posture, so
+			// dnsGrantSet() preserves it — and would equally preserve a
+			// denial if one somehow existed in state.
+			setConsent(dnsGrantSet(), 'gpc', { silent: true });
+			announce(i18nText('gpc_message', 'Your Global Privacy Control signal has been honored.'));
+		} else {
+			// Strict posture with nothing stored: analytics and marketing
+			// are already denied by default, so there is nothing to
+			// change and nothing worth logging once per pageview. The
+			// banner still shows, because functional consent is still an
+			// open question.
+			announce(i18nText('gpc_message', 'Your Global Privacy Control signal has been honored.'));
+		}
 	}
 
 	/**
@@ -2457,6 +2606,10 @@
 
 	resolveInitialState();
 	earlyBoot();
+
+	if (awaitingPosture) {
+		deferredPostureSource().on(onLatePosture);
+	}
 
 	if (document.readyState === 'loading') {
 		document.addEventListener('DOMContentLoaded', boot, false);

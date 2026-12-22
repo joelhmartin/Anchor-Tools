@@ -15,7 +15,13 @@ class Anchor_Compliance_Banner {
 	/** @var Anchor_Compliance_Consent_State */
 	private $state;
 
-	/** @var Anchor_Compliance_Geo */
+	/**
+	 * Posture source: the module passes Anchor_Compliance_Page_Posture (the
+	 * posture this response's HTML carries); a raw Anchor_Compliance_Geo
+	 * works too, since only posture()/is_strict() are used.
+	 *
+	 * @var Anchor_Compliance_Page_Posture|Anchor_Compliance_Geo
+	 */
 	private $geo;
 
 	/** @var Anchor_Compliance_Service_Registry */
@@ -109,6 +115,10 @@ class Anchor_Compliance_Banner {
 
 		return [
 			'posture'          => $this->geo->posture(),
+			// True on the shared strict page of cache-friendly mode: `posture`
+			// above is then a placeholder, and the runtime resolves the real
+			// one through window.AnchorCompliancePosture (assets/posture.js).
+			'postureDeferred'  => $this->posture_deferred(),
 			'gpc'              => $this->state->is_gpc(),
 			'hasConsent'       => $this->state->has_stored_consent(),
 			'categories'       => $categories,
@@ -332,21 +342,36 @@ class Anchor_Compliance_Banner {
 		wp_add_inline_style( 'anchor-compliance', $root_vars );
 	}
 
+	/** Whether the posture source says this HTML is the deferred strict variant. */
+	private function posture_deferred() {
+		return $this->geo instanceof Anchor_Compliance_Page_Posture && $this->geo->is_deferred();
+	}
+
 	/**
 	 * Whether this response is consent-variant — i.e. its HTML bakes in a
 	 * per-visitor consent decision that a shared full-page cache must not
-	 * replay to a different visitor. Two things vary the markup: the geo
+	 * replay to a different visitor. Two things can vary the markup: the geo
 	 * posture (strict vs opt-out changes the GCM defaults emit_defaults()
-	 * prints and which copy/labels render) and the blocker's output (which
-	 * scripts are neutralized depends on the consent cookie). The cookie half
-	 * is already cache-proof client-side (the runtime re-reads the visitor's
-	 * own cookie over any cache-baked state); the posture half is not — the
-	 * runtime only ever relaxes strict→optout, so a cached opt-out page
-	 * served to an EU visitor would fire tags pre-consent.
+	 * prints and which copy/labels render) and the visitor's own consent
+	 * cookie / GPC signal (which scripts the blocker neutralizes, the GPC
+	 * notice).
 	 *
-	 * Conservative rule: no-store while the visitor has no (valid) consent
-	 * cookie, and always under strict posture. A consented opt-out visitor's
-	 * page stays cacheable.
+	 * Cache-friendly mode (advanced.cache_friendly, the default): an undecided
+	 * visitor always gets the strict variant (Anchor_Compliance_Page_Posture),
+	 * so that HTML is identical for everyone and stays cacheable. Only a
+	 * response personalised by the request itself is no-store:
+	 *   - a valid stored consent cookie: the HTML follows that visitor's own
+	 *     grants (scripts left live, granted defaults). Hosts such as Kinsta
+	 *     do NOT bypass their page cache for an unknown cookie (checked on
+	 *     anchorcorps.com: x-kinsta-cache HIT with an anchor_consent cookie),
+	 *     so caching it would replay one visitor's grants to everyone;
+	 *   - a Sec-GPC request (when honor_gpc is on): its payload and notice
+	 *     assert GPC, which must not be replayed to visitors without it.
+	 *
+	 * Legacy mode (cache_friendly off): no-store while the visitor has no
+	 * (valid) consent cookie, and always under strict posture; a consented
+	 * opt-out visitor's page stays cacheable. That rule relies on the host
+	 * cache excluding requests that carry the consent cookie.
 	 *
 	 * @return bool
 	 */
@@ -367,6 +392,10 @@ class Anchor_Compliance_Banner {
 		 */
 		if ( ! apply_filters( 'anchor_compliance_no_cache', true ) ) {
 			return false;
+		}
+
+		if ( Anchor_Compliance_Page_Posture::cache_friendly() ) {
+			return $this->state->has_stored_consent() || $this->state->is_gpc();
 		}
 
 		return ! $this->state->has_stored_consent() || $this->geo->is_strict();

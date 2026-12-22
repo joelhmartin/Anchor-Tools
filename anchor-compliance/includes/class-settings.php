@@ -114,6 +114,12 @@ class Anchor_Compliance_Settings {
 				'consent_mode_enabled' => true,
 				'wait_for_update'      => 500,
 				'honor_gpc'            => true,
+				// Undecided visitors get one strict page for everyone, so the
+				// host page cache can keep it; the runtime relaxes it per
+				// visitor (Anchor_Compliance_Page_Posture). A default rather
+				// than a migration: get() merges stored sections over these
+				// defaults, so sites saved before this key existed get it on.
+				'cache_friendly'       => true,
 				'debug'                => false,
 			],
 		];
@@ -313,6 +319,7 @@ class Anchor_Compliance_Settings {
 		$out['advanced']['consent_mode_enabled'] = ! empty( $v['consent_mode_enabled'] );
 		$out['advanced']['wait_for_update']      = min( 5000, max( 0, (int) ( $v['wait_for_update'] ?? 500 ) ) );
 		$out['advanced']['honor_gpc']            = ! empty( $v['honor_gpc'] );
+		$out['advanced']['cache_friendly']       = ! empty( $v['cache_friendly'] );
 		$out['advanced']['debug']                = ! empty( $v['debug'] );
 
 		return $out;
@@ -1170,6 +1177,16 @@ class Anchor_Compliance_Settings {
 						<input type="checkbox" name="<?php echo esc_attr( $opt ); ?>[advanced][honor_gpc]" value="1" <?php checked( $v['honor_gpc'] ); ?> />
 						<?php esc_html_e( "Honor the browser's GPC signal as an opt-out request", 'anchor-schema' ); ?>
 					</label>
+				</td>
+			</tr>
+			<tr>
+				<th scope="row"><?php esc_html_e( 'Page caching', 'anchor-schema' ); ?></th>
+				<td>
+					<label>
+						<input type="checkbox" name="<?php echo esc_attr( $opt ); ?>[advanced][cache_friendly]" value="1" <?php checked( $v['cache_friendly'] ); ?> />
+						<?php esc_html_e( 'Keep pages cacheable for visitors who have not chosen yet', 'anchor-schema' ); ?>
+					</label>
+					<p class="description"><?php esc_html_e( 'Every undecided visitor is served the same strict page (nothing fires before consent), and the browser then relaxes it to the opt-out notice for visitors outside strict regions. Turn off to send no-store on every undecided visit instead (pages are then rendered per visitor and bypass the page cache).', 'anchor-schema' ); ?></p>
 				</td>
 			</tr>
 			<tr>

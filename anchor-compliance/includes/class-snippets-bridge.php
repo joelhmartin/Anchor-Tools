@@ -31,7 +31,13 @@ class Anchor_Compliance_Snippets_Bridge {
 	/** @var Anchor_Compliance_Consent_State */
 	private $state;
 
-	/** @var Anchor_Compliance_Geo */
+	/**
+	 * Posture source: the module passes Anchor_Compliance_Page_Posture (the
+	 * posture this response's HTML carries); a raw Anchor_Compliance_Geo
+	 * works too, since only posture()/is_strict() are used.
+	 *
+	 * @var Anchor_Compliance_Page_Posture|Anchor_Compliance_Geo
+	 */
 	private $geo;
 
 	public function __construct( $state, $geo ) {

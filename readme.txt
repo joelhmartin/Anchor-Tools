@@ -24,6 +24,9 @@ Usage:
 
 == Changelog ==
 
+= 3.54.0 =
+* Compliance: pages stay cacheable. With the new "Page caching" setting (Compliance → Advanced, on by default, existing sites included), every visitor who has not chosen yet gets the same strict page: Google Consent Mode defaults denied, tracking scripts blocked, the strict banner copy. Kinsta's page cache can keep and replay it, so first visits and ad landing traffic no longer bypass the cache. In the browser, a small uncached request (`GET /wp-json/anchor-compliance/v1/posture`, answered from the edge country header only, never the paid IP lookup) tells the page where the visitor is: outside the strict regions it switches to the opt-out notice, unblocks the scripts and grants Consent Mode right away (the head of the page starts the request, and the answer is remembered for the rest of the visit); inside them nothing changes and nothing fires before consent. A Global Privacy Control signal still keeps analytics and marketing off. Pages for visitors who already chose, or whose browser sent Sec-GPC, are still sent no-store. Turn the setting off to go back to per-visitor pages and no-store on every undecided visit; the `anchor_compliance_no_cache` filter works as before. After updating, purge each site's page cache once.
+
 = 3.53.2 =
 * Events: Reply-To takes a list of addresses, so a reply to a confirmation, reminder or roster email can go to a whole team. Separate addresses with commas, in Events → Settings → Email and in each event's own "Who these emails come from" box. The Reply-To name goes on the first address. An event's own list replaces the site-wide one; anything that is not an address is dropped and the editor is told which.
 * Announcements: the Reply-to setting takes a comma-separated list too.

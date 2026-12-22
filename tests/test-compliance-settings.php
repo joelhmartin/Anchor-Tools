@@ -28,10 +28,12 @@ class Test_Compliance_Settings extends WP_UnitTestCase {
 	 * Brand inheritance and auto dark mode are still available but OPT-IN;
 	 * stored options always win, so existing sites keep whatever they saved.
 	 */
-	public function test_appearance_defaults_are_the_neutral_light_floating_card() {
+	public function test_appearance_defaults_are_the_neutral_light_tab() {
 		$a = Anchor_Compliance_Settings::defaults()['appearance'];
 
-		$this->assertSame( 'floating', $a['layout'], 'Default preset is the compact floating card.' );
+		// 3.54.1: the compact centred tab replaced the floating card, which
+		// covered accessibility and chat buttons.
+		$this->assertSame( 'tab', $a['layout'], 'Default preset is the compact tab strip.' );
 		$this->assertFalse( $a['inherit_brand'], 'Brand inheritance is opt-in.' );
 		$this->assertSame( 'light', $a['dark_mode'], 'Dark/auto scheme is opt-in.' );
 		$this->assertSame( '#1a1a1a', $a['color_accent'], 'Accent defaults to near-black (dark button, white label).' );
@@ -55,7 +57,7 @@ class Test_Compliance_Settings extends WP_UnitTestCase {
 
 		// Unrecognized values fall back to the new defaults.
 		$out = Anchor_Compliance_Settings::sanitize( [ 'appearance' => [ 'layout' => 'bogus', 'dark_mode' => 'bogus' ] ] );
-		$this->assertSame( 'floating', $out['appearance']['layout'] );
+		$this->assertSame( 'tab', $out['appearance']['layout'] );
 		$this->assertSame( 'light', $out['appearance']['dark_mode'] );
 	}
 

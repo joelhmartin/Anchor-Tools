@@ -222,7 +222,7 @@ Information" alongside a Customize link.
 
 - **Mobile:** bottom sheet, slides up, drag handle, `env(safe-area-inset-bottom)` respected,
   buttons stack full-width at comfortable tap targets.
-- **Desktop:** four layout presets — bar, floating card, center modal, corner popover — plus a
+- **Desktop:** five layout presets — tab strip (default since 3.54.1), bar, floating card, center modal, corner popover — plus a
   blocking overlay variant for strict mode.
 - Backdrop blur, spring entrance, `prefers-reduced-motion` fully respected.
 - Dark-mode aware via `prefers-color-scheme` with a forced-light/forced-dark override.

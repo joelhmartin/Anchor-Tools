@@ -37,6 +37,31 @@ class Anchor_Compliance_Banner {
 		$this->consent_mode = $consent_mode;
 	}
 
+	/**
+	 * The close glyph for the preference center's close button.
+	 *
+	 * Anchor_Icons (includes/class-anchor-icons.php) arrived in 3.53.1 and is
+	 * required by anchor-tools.php. During a plugin update opcache can still
+	 * serve the OLD anchor-tools.php, which never loads it, beside this new
+	 * file — an unguarded call then fatals every front-end page until the
+	 * cache turns over (seen live 2026-12-22). The fallback is a plain
+	 * &times; that is aria-hidden like the SVG; the button's own aria-label
+	 * carries the name either way.
+	 *
+	 * @param string $icons_class The icon class to use; a parameter only so
+	 *                            the fallback can be tested.
+	 * @return string Markup, safe to print.
+	 */
+	public static function close_icon( $icons_class = 'Anchor_Icons' ) {
+		if ( class_exists( $icons_class, false ) && method_exists( $icons_class, 'svg' ) ) {
+			$svg = (string) call_user_func( [ $icons_class, 'svg' ], 'xmark' );
+			if ( '' !== $svg ) {
+				return $svg;
+			}
+		}
+		return '<span class="anchor-cmp-close-glyph" aria-hidden="true">&times;</span>';
+	}
+
 	private function opts() {
 		return Anchor_Compliance_Settings::get();
 	}
@@ -319,6 +344,11 @@ class Anchor_Compliance_Banner {
 		// call-tracking script, so an opt-out can put them back (numbers.js).
 		wp_register_script( 'anchor-compliance-numbers', Anchor_Asset_Loader::url( $numbers ), [], $this->asset_version( $numbers ), true );
 		wp_enqueue_script( 'anchor-compliance', Anchor_Asset_Loader::url( $js ), [ 'anchor-compliance-numbers' ], $this->asset_version( $js ), true );
+		// Moves the banner and pill off other fixed widgets (accessibility
+		// launcher, chat bubbles, call bars). Cosmetic and separate from the
+		// runtime so it can never break consent handling (placement.js).
+		$placement = 'anchor-compliance/assets/placement.js';
+		wp_enqueue_script( 'anchor-compliance-placement', Anchor_Asset_Loader::url( $placement ), [ 'anchor-compliance' ], $this->asset_version( $placement ), true );
 
 		wp_add_inline_script(
 			'anchor-compliance',
@@ -570,7 +600,7 @@ class Anchor_Compliance_Banner {
 		);
 		printf( '<h2 id="anchor-cmp-prefs-heading">%s</h2>', esc_html( $content['customize_label'] ) );
 		printf(
-			'<button type="button" class="anchor-cmp-prefs-close" data-anchor-action="close" aria-label="%s">' . \Anchor_Icons::svg( 'xmark' ) . '</button>',
+			'<button type="button" class="anchor-cmp-prefs-close" data-anchor-action="close" aria-label="%s">' . self::close_icon() . '</button>',
 			esc_attr__( 'Close', 'anchor-schema' )
 		);
 

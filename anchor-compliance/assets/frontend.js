@@ -1716,13 +1716,32 @@
 		}
 	}
 
-	function refreshCheckboxes() {
+	/**
+	 * Sync the category toggles with the live state. A full refresh (opening
+	 * the panel, after a choice) also forgets which toggles the visitor
+	 * edited. `untouchedOnly` is for a state change the visitor did not make
+	 * (the late strict -> opt-out relax while the panel is open): toggles
+	 * the visitor already flipped keep their value.
+	 *
+	 * @param {boolean} untouchedOnly
+	 */
+	function refreshCheckboxes(untouchedOnly) {
 		each(qsa('[data-anchor-category]'), function (input) {
 			var cat = input.getAttribute('data-anchor-category');
 			if (!inArray(cat, ALL_CATEGORIES)) { return; }
 			if ('necessary' === cat) { return; } // locked on, never touched
+			if (untouchedOnly && true === input.__anchorTouched) { return; }
+			input.__anchorTouched = false;
 			input.checked = !!state[cat];
 		});
+	}
+
+	/** Remembers which category toggles the visitor changed by hand. */
+	function onToggleChange(e) {
+		var input = e && e.target;
+		if (input && input.getAttribute && null !== input.getAttribute('data-anchor-category')) {
+			input.__anchorTouched = true;
+		}
 	}
 
 	function readCheckboxes() {
@@ -2562,6 +2581,9 @@
 			pushConsentMode();
 			// consentId null: a provisional posture grant, no recorded choice.
 			notifyChange(null);
+			// A panel opened during the wait showed the strict defaults; show
+			// the relaxed ones, except on toggles the visitor already flipped.
+			if (prefsOpen()) { refreshCheckboxes(true); }
 			if (presented) { downgradeToNotice(); }
 		}
 
@@ -2614,6 +2636,7 @@
 		// iframe placeholders all render outside the banner root.
 		document.addEventListener('click', onClick, false);
 		document.addEventListener('keydown', handleKeydown, false);
+		document.addEventListener('change', onToggleChange, false);
 	}
 
 	function boot() {

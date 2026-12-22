@@ -38,6 +38,11 @@ test.beforeAll(() => {
 const FIXTURE = [
   `<p id="cmp-ph">Call us: ${ORIGINAL}</p>`,
   `<a id="cmp-tel" href="tel:+15551234567">${ORIGINAL}</a>`,
+  // For the review-round cases: an icon before a number, other text beside
+  // a number, and a link a swap script replaces whole.
+  '<p id="cmp-icon-wrap"><span id="cmp-icon">*</span>Office: (555) 222-3333</p>',
+  '<p id="cmp-total">Total: $10. Call (555) 444-5555</p>',
+  '<div id="cmp-link-wrap"><a id="cmp-tel2" href="tel:+15556667777">(555) 666-7777</a></div>',
   // A stand-in for a call-tracking swap: edits one text node in place and
   // REPLACES the link's text node, so both restore paths are exercised.
   '<script type="text/plain" data-anchor-consent="marketing">',
@@ -197,6 +202,100 @@ test.describe('US visitor whose numbers a call-tracking script swaps', () => {
     }));
     expect(signal).toEqual({ deferred: false, result: { posture: 'optout', known: true, server: true }, marketing: false });
     expect(asked).toBe(0);
+  });
+});
+
+test.describe('how a swap script changed the page', () => {
+  test.use({ timezoneId: 'Europe/Berlin', extraHTTPHeaders: { 'CF-IPCountry': 'US' } });
+
+  test.beforeEach(async ({ page }) => {
+    await page.route(/youtube\.com|ytimg\.com|googlevideo\.com/, (route) => route.abort());
+    await withPhoneFixture(page);
+    await page.goto(seed.compliance_page_url);
+    await page.waitForFunction(() => window.__swaps === 1); // relaxed: marketing granted
+  });
+
+  /** Lets the MutationObserver see the last DOM change. */
+  const settle = (page) => page.evaluate(() => new Promise((r) => setTimeout(r, 30)));
+
+  test('a sibling removed before the swap does not lose the slot', async ({ page }) => {
+    await page.evaluate(() => document.getElementById('cmp-icon').remove());
+    await settle(page);
+    await page.evaluate(() => {
+      const p = document.getElementById('cmp-icon-wrap');
+      p.replaceChild(document.createTextNode('Office: (555) 999-1111'), p.firstChild);
+    });
+    await settle(page);
+    await page.evaluate(() => window.AnchorConsent.reject());
+    await expect(page.locator('#cmp-icon-wrap')).toHaveText('Office: (555) 222-3333');
+  });
+
+  test('a link replaced whole gets its href and its text back', async ({ page }) => {
+    await page.evaluate(() => {
+      const old = document.getElementById('cmp-tel2');
+      const a = document.createElement('a');
+      a.id = 'cmp-tel2';
+      a.href = 'tel:+15550001111';
+      a.textContent = '(555) 000-1111';
+      old.parentNode.replaceChild(a, old);
+    });
+    await settle(page);
+    await page.evaluate(() => window.AnchorConsent.reject());
+    await expect(page.locator('#cmp-tel2')).toHaveText('(555) 666-7777');
+    await expect(page.locator('#cmp-tel2')).toHaveAttribute('href', 'tel:+15556667777');
+  });
+
+  test('only the number is restored; other text in the node keeps its change', async ({ page }) => {
+    await page.evaluate(() => {
+      document.getElementById('cmp-total').firstChild.nodeValue = 'Total: $20. Call (555) 999-8888';
+    });
+    await settle(page);
+    await page.evaluate(() => window.AnchorConsent.reject());
+    await expect(page.locator('#cmp-total')).toHaveText('Total: $20. Call (555) 444-5555');
+  });
+
+  test('numbers in subtrees that left the page are forgotten', async ({ page }) => {
+    const before = await page.evaluate(() => window.AnchorComplianceNumbers.size());
+    for (let round = 0; round < 5; round++) {
+      await page.evaluate(() => {
+        const box = document.createElement('div');
+        box.className = 'cmp-rerender';
+        for (let i = 0; i < 20; i++) {
+          const p = document.createElement('p');
+          p.textContent = `Line ${i}: (555) 300-${String(1000 + i)}`;
+          box.appendChild(p);
+        }
+        document.querySelectorAll('.cmp-rerender').forEach((el) => el.remove());
+        document.body.appendChild(box);
+      });
+      await settle(page);
+    }
+    // Only the last render's 20 numbers are still on the page.
+    expect(await page.evaluate(() => window.AnchorComplianceNumbers.size())).toBe(before + 20);
+  });
+});
+
+test.describe('preferences open while the region is unknown', () => {
+  test.use({ timezoneId: 'Europe/Berlin', extraHTTPHeaders: { 'CF-IPCountry': 'US' } });
+
+  test('a late relax updates the toggles the visitor did not touch', async ({ page }) => {
+    await page.route(/youtube\.com|ytimg\.com|googlevideo\.com/, (route) => route.abort());
+    const release = await holdPosture(page);
+    const answered = page.waitForResponse((r) => POSTURE_ENDPOINT.test(r.url()));
+    await page.goto(seed.compliance_page_url);
+    await page.click('.anchor-cmp-link[data-anchor-action="open-preferences"]');
+    await expect(page.locator('#anchor-cmp-prefs')).toBeVisible();
+
+    const toggle = (cat) => `#anchor-cmp-prefs [data-anchor-category="${cat}"]`;
+    // The visitor turns analytics on and off again: touched, now off.
+    await page.evaluate((sel) => { const el = document.querySelector(sel); el.click(); el.click(); }, toggle('analytics'));
+
+    release();
+    await answered;
+    await page.waitForFunction(() => window.AnchorConsent.has('marketing'));
+    expect(await page.locator(toggle('marketing')).isChecked()).toBe(true);
+    expect(await page.locator(toggle('functional')).isChecked()).toBe(true);
+    expect(await page.locator(toggle('analytics')).isChecked(), 'An edited toggle keeps its value.').toBe(false);
   });
 });
 

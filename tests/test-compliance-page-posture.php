@@ -225,6 +225,7 @@ class Test_Compliance_Page_Posture extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'AnchorCompliancePosture', $html );
 
 		$cfg = $w['posture']->bootstrap_config();
+		$this->assertTrue( $cfg['deferred'] );
 		$this->assertStringEndsWith( 'anchor-compliance/v1/posture', $cfg['url'] );
 		$this->assertSame( Anchor_Compliance_Consent_State::COOKIE, $cfg['cookie'] );
 		$this->assertFalse( $cfg['gpc'] );
@@ -235,12 +236,27 @@ class Test_Compliance_Page_Posture extends WP_UnitTestCase {
 		);
 	}
 
-	public function test_bootstrap_is_skipped_for_a_consented_visitor_and_in_legacy_mode() {
+	public function test_server_decided_pages_get_the_settled_bootstrap_without_a_request() {
+		// A consented visitor: the server decided, so posture.js only
+		// publishes the detection signal (contract point 1) and asks nothing.
 		$this->set_consent_cookie( [ 'necessary' ] );
-		$this->assertSame( '', $this->bootstrap_html( $this->wire()['posture'] ) );
+		$_SERVER['HTTP_CF_IPCOUNTRY'] = 'US';
+		$w   = $this->wire();
+		$cfg = $w['posture']->bootstrap_config();
+		$this->assertSame( [ 'deferred' => false, 'posture' => 'optout' ], $cfg );
+		$this->assertStringContainsString( 'AnchorCompliancePosture', $this->bootstrap_html( $w['posture'] ) );
 
+		// Legacy mode, undecided DE visitor.
 		unset( $_COOKIE[ Anchor_Compliance_Consent_State::COOKIE ] );
+		$_SERVER['HTTP_CF_IPCOUNTRY'] = 'DE';
 		$this->settings( [ 'cache_friendly' => false ] );
+		$w = $this->wire();
+		$this->assertSame( [ 'deferred' => false, 'posture' => 'strict' ], $w['posture']->bootstrap_config() );
+		$this->assertStringContainsString( '"deferred":false', $this->bootstrap_html( $w['posture'] ) );
+	}
+
+	public function test_bootstrap_is_not_printed_when_the_module_is_off() {
+		update_option( Anchor_Compliance_Module::OPTION_KEY, [ 'general' => [ 'enabled' => false ] ], false );
 		$this->assertSame( '', $this->bootstrap_html( $this->wire()['posture'] ) );
 	}
 

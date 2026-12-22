@@ -145,6 +145,12 @@ across the current host and its registrable parent domain: `_ga*`, `_gid`, `_gat
 `_fbp`, `_fbc`, `_hj*`, `_clck`, `_clsk`, `li_*`, `__ctm*`, `_uetsid`, `_ttp`, and any patterns
 declared on custom rules.
 
+Since 3.54.0 a registry entry can also declare `storage` (Web Storage keys, same row shape as
+`cookies` plus `type`). Those keys are disclosed in the cookie policy beside the cookies (named
+with their store, e.g. `anchor_attr (localStorage)`) and removed from BOTH localStorage and
+sessionStorage when their category is denied (`sweepDeniedStorage()`, payload `storagePatterns`).
+The module's own `anchor_cmp_*` keys are never swept.
+
 ## Service registry
 
 A curated, filterable database of known third-party services. Each entry carries a key, display
@@ -153,7 +159,11 @@ duration). Ships with:
 
 Google Analytics / GA4, Google Tag Manager, Google Ads, Google Maps, reCAPTCHA, YouTube, Meta
 Pixel, LinkedIn Insight, TikTok Pixel, X/Twitter, Pinterest, Microsoft Advertising (UET), Hotjar,
-Microsoft Clarity, Intercom, Drift, HubSpot, Mailchimp, Vimeo, CallTrackingMetrics, CallRail.
+Microsoft Clarity, Intercom, Drift, HubSpot, Mailchimp, Vimeo, CallTrackingMetrics, CallRail,
+and (since 3.54.0) Anchor Call Tracking: the dashboard's `/tracking/anchor-tracking.js`, Marketing,
+which keeps its state in Web Storage (`anchor_attr`, `anchor_first_touch`, `anchor_visitor`,
+`anchor_touches`, `anchor_sess`, `anchor_pv`, `anchor_journey`, `anchor_gfn`, `anchor_pool_*`,
+`anchor_swapcfg_*`) and sets no cookies.
 
 Exposed via `apply_filters( 'anchor_compliance_services', $services )` and extendable through the
 custom-rules repeater in settings. Every entry's category is user-overridable.
@@ -182,6 +192,12 @@ calls, which is not achievable once its JS executes. Instead:
   first-touch attribution. This is stated plainly rather than papered over.
 - **Pre-consent the default phone number remains visible and clickable.** Calls still connect;
   they are simply unattributed.
+- **Opting out puts the original numbers back (since 3.54.0).** `assets/numbers.js` records every
+  phone-number text node and `tel:` href as the page first showed it (and the first value of any
+  that change later, via a MutationObserver). On every change to Marketing denied the runtime
+  writes the originals back and re-applies them every 250 ms until Marketing is granted again, so a
+  swap script already running on the page cannot re-swap. Public: `AnchorConsent.restoreNumbers()`.
+  Limit: a number swapped before the footer scripts ran is recorded as already swapped.
 - CTM's category is **configurable** (default: Marketing), since classifying DNI as
   legitimate-interest is a decision for the client's counsel.
 
@@ -317,7 +333,7 @@ anchor-compliance/
     class-cookie-policy.php          [anchor_cookie_policy]
     class-dsar.php                   Request form + admin queue
   assets/
-    frontend.css  frontend.js
+    frontend.css  frontend.js  posture.js (inline head bootstrap)  numbers.js (original numbers)
     admin.css     admin.js
 ```
 
@@ -334,10 +350,19 @@ AnchorConsent.has('analytics')         // → bool
 AnchorConsent.on('change', fn)         // subscribe
 AnchorConsent.accept(['analytics'])    // grant programmatically
 AnchorConsent.openPreferences()
+AnchorConsent.restoreNumbers()         // → count of phone numbers put back (since API version 2)
+AnchorConsent.version                  // → 2
 ```
 
-Plus a DOM event `anchor-consent-change` on `document`, and PHP-side
+Plus DOM events `anchor-consent-change` and `anchor-consent-ready` on `document`, and PHP-side
 `do_action( 'anchor_compliance_consent_changed', $categories, $consent_id )`.
+
+The binding text for other scripts (Anchor Call Tracking reads it) is the CONTRACT comment above
+`var api` in `assets/frontend.js` (API version 2, since 3.54.0). In short: detect the layer by
+`window.AnchorCompliancePosture` (from `<head>`, every page the module is on); wait for
+`window.AnchorConsent` or `anchor-consent-ready`; `has()` is the effective grant right now; every
+change of effective state, the strict → opt-out relax included, fires `on('change')` and
+`anchor-consent-change` with `detail = { categories, consentId, posture }`.
 
 ## Testing
 

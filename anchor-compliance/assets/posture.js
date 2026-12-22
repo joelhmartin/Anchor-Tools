@@ -2,8 +2,17 @@
  * Anchor Compliance — head posture bootstrap.
  *
  * Printed INLINE in <head> (Anchor_Compliance_Page_Posture::emit_bootstrap())
- * on cache-friendly pages, i.e. the shared strict HTML a full-page cache may
- * replay to anyone. Its one job is to learn this visitor's real posture as
+ * on every page the module is on. window.AnchorCompliancePosture is how other
+ * scripts (Anchor Call Tracking) detect the consent layer before the footer
+ * runtime publishes window.AnchorConsent; see the contract in frontend.js
+ * SECTION 17.
+ *
+ * On a page whose posture the server decided (config `deferred: false`: a
+ * stored choice, or cache-friendly mode off) it settles at once with that
+ * posture and does nothing else.
+ *
+ * On a cache-friendly page, i.e. the shared strict HTML a full-page cache may
+ * replay to anyone, its job is to learn this visitor's real posture as
  * early as possible, so a US visitor's Google tags read "granted" inside the
  * Consent Mode wait_for_update window instead of after the footer runtime.
  *
@@ -15,9 +24,9 @@
  *      allowed on first paint in an opt-out posture) and, ONLY when there is
  *      no consent cookie and no GPC signal, pushes the same all-granted
  *      Consent Mode update the runtime would push for that visitor;
- *   3. publishes window.AnchorCompliancePosture = { result, on(fn),
- *      request(), remember() } for assets/frontend.js, which applies the actual relax
- *      (unblocks scripts, swaps the copy) and is the authority.
+ *   3. publishes window.AnchorCompliancePosture = { deferred, result, on(fn),
+ *      request(), remember() } for assets/frontend.js, which applies the
+ *      actual relax (unblocks scripts, swaps the copy) and is the authority.
  *
  * A strict or unknown answer changes nothing here.
  *
@@ -30,9 +39,9 @@
 	'use strict';
 
 	var C = w.AnchorCompliancePostureConfig;
-	if (!C || !C.url || w.AnchorCompliancePosture) { return; }
+	if (!C || w.AnchorCompliancePosture) { return; }
 
-	var P = { result: null, started: false, early: false };
+	var P = { deferred: true === C.deferred && !!C.url, result: null, started: false, early: false };
 	var waiting = [];
 	w.AnchorCompliancePosture = P;
 
@@ -129,6 +138,16 @@
 		xhr.ontimeout = failed;
 		try { xhr.send(null); } catch (e) { failed(); }
 	};
+
+	if (!P.deferred) {
+		// The server decided this page's posture: nothing to ask, nothing to
+		// grant early (the server already printed this visitor's defaults).
+		P.started = true;
+		P.request = function () {};
+		P.remember = function () {};
+		P.result = { posture: 'optout' === C.posture ? 'optout' : 'strict', known: true, server: true };
+		return;
+	}
 
 	if (!hasCookie()) { P.request(); }
 })(window, document);

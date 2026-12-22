@@ -84,9 +84,11 @@ class Anchor_Compliance_Banner {
 		$opts       = $this->opts();
 		$categories = $this->categories();
 
-		$cookie_patterns = [];
+		$cookie_patterns  = [];
+		$storage_patterns = [];
 		foreach ( [ 'functional', 'analytics', 'marketing' ] as $cat ) {
-			$cookie_patterns[ $cat ] = $this->registry->cookie_patterns_for( [ $cat ] );
+			$cookie_patterns[ $cat ]  = $this->registry->cookie_patterns_for( [ $cat ] );
+			$storage_patterns[ $cat ] = $this->registry->storage_patterns_for( [ $cat ] );
 		}
 
 		$services = $this->registry->all();
@@ -131,6 +133,9 @@ class Anchor_Compliance_Banner {
 			'consentMode'      => ! empty( $opts['advanced']['consent_mode_enabled'] ),
 			'signalMap'        => Anchor_Compliance_Consent_Mode::signal_map(),
 			'cookiePatterns'   => $cookie_patterns,
+			// Web Storage keys the runtime removes when their category is
+			// denied (sweepDeniedStorage), beside the cookie sweep.
+			'storagePatterns'  => $storage_patterns,
 			'iframeRules'      => $iframe_rules,
 			'scriptRules'      => $script_rules,
 			'ctm'              => [
@@ -307,8 +312,13 @@ class Anchor_Compliance_Banner {
 		$css = 'anchor-compliance/assets/frontend.css';
 		$js  = 'anchor-compliance/assets/frontend.js';
 
+		$numbers = 'anchor-compliance/assets/numbers.js';
+
 		wp_enqueue_style( 'anchor-compliance', Anchor_Asset_Loader::url( $css ), [], $this->asset_version( $css ) );
-		wp_enqueue_script( 'anchor-compliance', Anchor_Asset_Loader::url( $js ), [], $this->asset_version( $js ), true );
+		// Records the page's phone numbers before the runtime can activate a
+		// call-tracking script, so an opt-out can put them back (numbers.js).
+		wp_register_script( 'anchor-compliance-numbers', Anchor_Asset_Loader::url( $numbers ), [], $this->asset_version( $numbers ), true );
+		wp_enqueue_script( 'anchor-compliance', Anchor_Asset_Loader::url( $js ), [ 'anchor-compliance-numbers' ], $this->asset_version( $js ), true );
 
 		wp_add_inline_script(
 			'anchor-compliance',

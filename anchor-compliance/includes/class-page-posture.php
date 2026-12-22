@@ -92,27 +92,47 @@ class Anchor_Compliance_Page_Posture {
 		return array_fill_keys( array_keys( Anchor_Compliance_Consent_Mode::signal_map() ), 'granted' );
 	}
 
-	/** @return array The config the head bootstrap (assets/posture.js) reads. */
+	/**
+	 * The config the head bootstrap (assets/posture.js) reads.
+	 *
+	 * On a page whose posture the server decided (a stored choice, or
+	 * cache-friendly mode off) `deferred` is false and `posture` carries the
+	 * server's answer: the bootstrap then settles at once and asks nothing.
+	 * It is printed there too because other scripts (Anchor Call Tracking)
+	 * detect the consent layer by window.AnchorCompliancePosture.
+	 *
+	 * @return array
+	 */
 	public function bootstrap_config() {
+		if ( ! $this->is_deferred() ) {
+			return [
+				'deferred' => false,
+				'posture'  => $this->posture(),
+			];
+		}
 		return [
-			'url'    => rest_url( Anchor_Compliance_Rest::NAMESPACE . '/posture' ),
-			'cookie' => Anchor_Compliance_Consent_State::COOKIE,
-			'key'    => self::SESSION_KEY,
+			'deferred' => true,
+			'url'      => rest_url( Anchor_Compliance_Rest::NAMESPACE . '/posture' ),
+			'cookie'   => Anchor_Compliance_Consent_State::COOKIE,
+			'key'      => self::SESSION_KEY,
 			// The server saw Sec-GPC on this request. Such a response is sent
 			// no-store, so this is only ever true on the visitor's own page.
-			'gpc'    => $this->state->is_gpc(),
-			'update' => $this->optout_update(),
+			'gpc'      => $this->state->is_gpc(),
+			'update'   => $this->optout_update(),
 		];
 	}
 
 	/**
-	 * Prints the head bootstrap: starts the posture request at parse time and
-	 * publishes window.AnchorCompliancePosture for the footer runtime. Hooked
+	 * Prints the head bootstrap on every page the module is on: it publishes
+	 * window.AnchorCompliancePosture (the consent layer's detection signal),
+	 * and on the shared strict page it also starts the posture request at
+	 * parse time for the footer runtime. Hooked
 	 * to wp_head priority 1, registered right after Consent_Mode::emit_defaults
 	 * so any early `consent update` lands after the `consent default`.
 	 */
 	public function emit_bootstrap() {
-		if ( ! $this->is_deferred() ) {
+		$opts = Anchor_Compliance_Settings::get();
+		if ( empty( $opts['general']['enabled'] ) ) {
 			return;
 		}
 

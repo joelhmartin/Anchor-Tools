@@ -290,6 +290,29 @@ class Anchor_Compliance_Service_Registry {
 					[ 'name' => '__ctm*', 'purpose' => 'Session and attribution state for number swapping.', 'duration' => 'Up to 30 days' ],
 				],
 			],
+			// Anchor's own call tracking (the dashboard's DNI script for Telnyx
+			// numbers: number swapping, per-visitor pool numbers, attribution).
+			// The path is the same on every dashboard host (APP_BASE_URL can be
+			// a staging or tunnel origin), and it is the substring the script
+			// itself uses to find its own tag, so the path alone is the match.
+			// It keeps everything in Web Storage, not cookies: see 'storage'.
+			'anchor_call_tracking' => [
+				'name' => 'Anchor Call Tracking', 'provider' => 'Anchor Corps', 'category' => 'marketing',
+				'patterns' => [ 'dashboard.anchorcorps.com/tracking/anchor-tracking.js', '/tracking/anchor-tracking.js' ],
+				'cookies' => [],
+				'storage' => [
+					[ 'name' => 'anchor_attr', 'type' => 'localStorage', 'purpose' => 'Last-touch marketing attribution (source, campaign, click ids).', 'duration' => '30 days' ],
+					[ 'name' => 'anchor_first_touch', 'type' => 'localStorage', 'purpose' => 'First-touch marketing attribution.', 'duration' => 'Until cleared' ],
+					[ 'name' => 'anchor_visitor', 'type' => 'localStorage', 'purpose' => 'Visitor id that links a return visit to earlier ones.', 'duration' => 'Until cleared' ],
+					[ 'name' => 'anchor_touches', 'type' => 'localStorage', 'purpose' => 'Log of the marketing visits that brought the visitor here.', 'duration' => 'Until cleared' ],
+					[ 'name' => 'anchor_sess', 'type' => 'localStorage or sessionStorage', 'purpose' => 'Visit (session) id.', 'duration' => '30 minutes after last activity' ],
+					[ 'name' => 'anchor_pv', 'type' => 'localStorage or sessionStorage', 'purpose' => 'Page count of the current visit.', 'duration' => 'Session' ],
+					[ 'name' => 'anchor_journey', 'type' => 'localStorage or sessionStorage', 'purpose' => 'Pages seen during the current visit.', 'duration' => 'Session' ],
+					[ 'name' => 'anchor_gfn', 'type' => 'localStorage or sessionStorage', 'purpose' => 'Notes once per visit that Google replaced the tracking number.', 'duration' => 'Session' ],
+					[ 'name' => 'anchor_pool_*', 'type' => 'localStorage', 'purpose' => 'The phone number held for this visit, so a call matches it.', 'duration' => '30 minutes after last activity' ],
+					[ 'name' => 'anchor_swapcfg_*', 'type' => 'localStorage', 'purpose' => 'Cached number-swap settings, so the next page swaps without waiting.', 'duration' => '24 hours' ],
+				],
+			],
 			'callrail' => [
 				'name' => 'CallRail', 'provider' => 'CallRail', 'category' => 'marketing',
 				'patterns' => [ 'cdn.callrail.com' ],
@@ -316,13 +339,16 @@ class Anchor_Compliance_Service_Registry {
 				? Anchor_Compliance_Settings::sanitize_category( $overrides[ $key ]['category'] )
 				: $svc['category'];
 			$svc['cookies']  = isset( $svc['cookies'] ) ? (array) $svc['cookies'] : [];
+			$svc['storage']  = isset( $svc['storage'] ) ? (array) $svc['storage'] : [];
 		}
 		unset( $svc );
 
 		/**
 		 * Filter the service registry.
 		 *
-		 * @param array $services service_key => [name, provider, category, patterns, cookies]
+		 * @param array $services service_key => [name, provider, category, patterns, cookies, storage]
+		 *                        (`storage`: Web Storage keys, same row shape as
+		 *                        `cookies` plus `type`; optional)
 		 */
 		$services = (array) apply_filters( 'anchor_compliance_services', $services );
 
@@ -338,6 +364,9 @@ class Anchor_Compliance_Service_Registry {
 			}
 			if ( ! isset( $svc['cookies'] ) ) {
 				$svc['cookies'] = [];
+			}
+			if ( ! isset( $svc['storage'] ) ) {
+				$svc['storage'] = [];
 			}
 			$svc['category'] = Anchor_Compliance_Settings::sanitize_category( $svc['category'] ?? 'marketing' );
 			$svc['patterns'] = isset( $svc['patterns'] ) ? (array) $svc['patterns'] : [];
@@ -437,6 +466,18 @@ class Anchor_Compliance_Service_Registry {
 					'duration' => $cookie['duration'],
 				];
 			}
+			// Web Storage keys are disclosed beside the cookies (ePrivacy
+			// covers any storage on the device), named with their store so
+			// the table needs no extra column.
+			foreach ( (array) $svc['storage'] as $item ) {
+				$type = isset( $item['type'] ) ? trim( (string) $item['type'] ) : '';
+				$out[ $svc['category'] ][] = [
+					'name'     => $item['name'] . ( '' !== $type ? ' (' . $type . ')' : '' ),
+					'provider' => $svc['provider'],
+					'purpose'  => $item['purpose'] ?? '—',
+					'duration' => $item['duration'] ?? '—',
+				];
+			}
 		}
 
 		// Custom-rule cookies too: cookie_patterns_for() already SWEEPS these
@@ -504,6 +545,32 @@ class Anchor_Compliance_Service_Registry {
 			if ( in_array( $rule['category'], $categories, true ) ) {
 				foreach ( (array) $rule['cookie_patterns'] as $p ) {
 					$patterns[] = $p;
+				}
+			}
+		}
+
+		return array_values( array_unique( $patterns ) );
+	}
+
+	/**
+	 * Web Storage key patterns (localStorage and sessionStorage) belonging to
+	 * the given categories, same `*`-prefix syntax as cookie patterns. The
+	 * runtime removes matching keys from BOTH stores when the category is
+	 * denied: a script that falls back from one store to the other (Anchor
+	 * Call Tracking does) can have written either.
+	 *
+	 * @return string[]
+	 */
+	public function storage_patterns_for( array $categories ) {
+		$patterns = [];
+
+		foreach ( $this->all() as $svc ) {
+			if ( empty( $svc['enabled'] ) || ! in_array( $svc['category'], $categories, true ) ) {
+				continue;
+			}
+			foreach ( (array) $svc['storage'] as $item ) {
+				if ( isset( $item['name'] ) && '' !== (string) $item['name'] ) {
+					$patterns[] = (string) $item['name'];
 				}
 			}
 		}

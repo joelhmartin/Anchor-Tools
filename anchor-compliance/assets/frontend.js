@@ -39,7 +39,8 @@
 	 * with a different API shape is still allowed to take over from a
 	 * stale copy; an identical build never runs twice.
 	 * =================================================================== */
-	if (window.AnchorConsent && window.AnchorConsent.version === 1) {
+	var API_VERSION = 2; // see the contract above `var api` (SECTION 17)
+	if (window.AnchorConsent && window.AnchorConsent.version === API_VERSION) {
 		return;
 	}
 
@@ -113,6 +114,7 @@
 
 	var COOKIE_NAME = D.cookieName || 'anchor_consent';
 	var COOKIE_PATTERNS = (D.cookiePatterns && typeof D.cookiePatterns === 'object') ? D.cookiePatterns : {};
+	var STORAGE_PATTERNS = (D.storagePatterns && typeof D.storagePatterns === 'object') ? D.storagePatterns : {};
 	var SIGNAL_MAP = (D.signalMap && typeof D.signalMap === 'object') ? D.signalMap : {};
 	var I18N = (D.i18n && typeof D.i18n === 'object') ? D.i18n : {};
 	var CTM = (D.ctm && typeof D.ctm === 'object') ? D.ctm : { enabled: false, category: 'marketing' };
@@ -518,6 +520,53 @@
 			removed++;
 		}
 
+		return removed;
+	}
+
+	/**
+	 * Remove every Web Storage key (localStorage AND sessionStorage) that a
+	 * registry service of a currently-denied category declared under
+	 * `storage`. Both stores are swept because a script may fall back from
+	 * one to the other (Anchor Call Tracking keeps its session in
+	 * localStorage, else sessionStorage). The module's own keys
+	 * (`anchor_cmp_*`) are never touched, as a second guard beside the
+	 * registry never listing them.
+	 *
+	 * @return {number} keys removed.
+	 */
+	function sweepDeniedStorage() {
+		var denied = [];
+		var granted = [];
+		for (var cat in STORAGE_PATTERNS) {
+			if (!hasOwn(STORAGE_PATTERNS, cat) || 'necessary' === cat) { continue; }
+			if (state[cat]) {
+				granted = granted.concat(STORAGE_PATTERNS[cat] || []);
+			} else {
+				denied = denied.concat(STORAGE_PATTERNS[cat] || []);
+			}
+		}
+		if (!denied.length) { return 0; }
+
+		var removed = 0;
+		var stores = ['localStorage', 'sessionStorage'];
+		for (var s = 0; s < stores.length; s++) {
+			var store = null;
+			try { store = window[stores[s]]; } catch (e) { store = null; } // blocked storage throws
+			if (!store) { continue; }
+			try {
+				// Collect first: removing while indexing shifts the keys.
+				var doomed = [];
+				for (var i = 0; i < store.length; i++) {
+					var key = store.key(i);
+					if (!key || 0 === key.indexOf('anchor_cmp_')) { continue; }
+					if (matchesAny(key, denied) && !matchesAny(key, granted)) { doomed.push(key); }
+				}
+				for (var k = 0; k < doomed.length; k++) {
+					store.removeItem(doomed[k]);
+					removed++;
+				}
+			} catch (e) { /* storage fault: nothing more to do */ }
+		}
 		return removed;
 	}
 
@@ -1071,27 +1120,63 @@
 
 	var listeners = { change: [] };
 
+	function changeDetail(consentId) {
+		return { categories: cloneState(), consentId: consentId, posture: posture };
+	}
+
+	function dispatch(name, detail) {
+		var evt;
+		try {
+			evt = new window.CustomEvent(name, { bubbles: true, cancelable: false, detail: detail });
+		} catch (e) {
+			evt = document.createEvent('CustomEvent');
+			evt.initCustomEvent(name, true, false, detail);
+		}
+		document.dispatchEvent(evt);
+	}
+
+	/**
+	 * Every change of EFFECTIVE consent goes through here: a recorded choice
+	 * (consentId set) and the provisional strict -> opt-out relax
+	 * (consentId null). Subscribers, the document event, and the
+	 * phone-number guard all see the same state.
+	 */
 	function notifyChange(consentId) {
+		guardNumbers();
+
 		var subscribers = listeners.change.slice();
 		for (var i = 0; i < subscribers.length; i++) {
 			try {
-				subscribers[i]({ categories: cloneState(), consentId: consentId });
+				subscribers[i](changeDetail(consentId));
 			} catch (e) { /* one bad subscriber must not stop the others */ }
 		}
 
-		var detail = { categories: cloneState(), consentId: consentId };
-		var evt;
-		try {
-			evt = new window.CustomEvent('anchor-consent-change', {
-				bubbles: true,
-				cancelable: false,
-				detail: detail
-			});
-		} catch (e) {
-			evt = document.createEvent('CustomEvent');
-			evt.initCustomEvent('anchor-consent-change', true, false, detail);
+		dispatch('anchor-consent-change', changeDetail(consentId));
+	}
+
+	/* --- Original phone numbers (assets/numbers.js) --------------------- */
+
+	var NUMBERS_CATEGORY = 'marketing';
+	var numbersGranted = null; // marketing grant the guard last saw
+
+	function numbers() {
+		var n = window.AnchorComplianceNumbers;
+		return (n && typeof n.restore === 'function' && typeof n.guard === 'function') ? n : null;
+	}
+
+	/**
+	 * A transition to marketing DENIED puts the page's original numbers back
+	 * and keeps them there (a swap script already running on this page would
+	 * re-swap); a grant stops that. A page that starts denied needs nothing:
+	 * the swap scripts are blocked there, so nothing was swapped.
+	 */
+	function guardNumbers() {
+		var granted = !!state[NUMBERS_CATEGORY];
+		var n = numbers();
+		if (n && null !== numbersGranted && granted !== numbersGranted) {
+			n.guard(!granted);
 		}
-		document.dispatchEvent(evt);
+		numbersGranted = granted;
 	}
 
 	/* ===================================================================
@@ -1542,6 +1627,7 @@
 
 		activate(grantedList());
 		sweepDeniedCookies();
+		sweepDeniedStorage();
 		pushConsentMode();
 		postRecord(consentId, chosen, method);
 		notifyChange(consentId);
@@ -2194,6 +2280,53 @@
 
 	/* ===================================================================
 	 * SECTION 17 — Public API.
+	 *
+	 * CONTRACT FOR OTHER SCRIPTS (API version 2). Anchor Call Tracking (the
+	 * dashboard's anchor-tracking.js) and any other consent-aware script rely
+	 * on exactly this. Change it only together with a version bump, and
+	 * keep "Front-end runtime contract" in
+	 * docs/superpowers/specs/2026-08-07-anchor-compliance-design.md in step.
+	 *
+	 *  1. Detection. window.AnchorCompliancePosture exists from <head> (an
+	 *     inline script at wp_head priority 1) on every page where the
+	 *     module is on. If it is absent, the page has no Anchor Compliance.
+	 *  2. Readiness. window.AnchorConsent (version === 2) exists once this
+	 *     footer script has run, and the document then receives the event
+	 *     'anchor-consent-ready' (detail as in 4). A script that runs earlier
+	 *     checks window.AnchorConsent first and otherwise waits for that
+	 *     event; until then it treats every category but necessary as
+	 *     denied.
+	 *  3. Current state. AnchorConsent.has(category) is the effective grant
+	 *     right now: the visitor's stored choice with GPC applied when there
+	 *     is one, otherwise the posture default. An undecided visitor in an
+	 *     opt-out region (US) gets true once the posture is known; a strict
+	 *     region gets false; a cached strict page gives false until its
+	 *     posture answer (or the timezone fallback) relaxes it. GPC forces
+	 *     analytics and marketing to false. AnchorConsent.get() returns
+	 *     { necessary, functional, analytics, marketing } as booleans.
+	 *  4. Changes. Every change of effective state fires both
+	 *     AnchorConsent.on('change', fn) and the document event
+	 *     'anchor-consent-change': accept, reject, a preference save, the Do
+	 *     Not Sell link, a GPC opt-out, an embed's accept-and-load, and the
+	 *     strict -> opt-out relax (immediate, late posture answer, or the
+	 *     timezone fallback). It fires after blocked scripts were activated
+	 *     and denied cookies and storage were deleted. detail =
+	 *     { categories: { necessary, functional, analytics, marketing },
+	 *       consentId: string | null (null for the relax: no choice is
+	 *       recorded), posture: 'strict' | 'optout' }.
+	 *     detail.categories.marketing is the new marketing state. The same
+	 *     state can be announced twice (a repeated choice); compare with the
+	 *     last value if only edges matter.
+	 *  5. Phone numbers. AnchorConsent.restoreNumbers() writes back every
+	 *     phone number and tel: link as the page first showed them and
+	 *     returns how many it changed. The module itself does this on every
+	 *     change to marketing denied and repeats it every 250 ms until
+	 *     marketing is granted again.
+	 *  6. Storage. On a change to marketing denied the module deletes the
+	 *     registered cookies and Web Storage keys of the marketing services
+	 *     (for Anchor Call Tracking see 'storage' in
+	 *     class-service-registry.php). A script must still stop writing them
+	 *     while marketing is denied.
 	 * =================================================================== */
 
 	var api = {
@@ -2264,7 +2397,18 @@
 			syncObserver();
 		},
 
-		version: 1
+		/**
+		 * Puts every phone number and tel: link back to what the page first
+		 * showed (contract point 5). Safe to call any time.
+		 *
+		 * @return {number} how many were changed back.
+		 */
+		restoreNumbers: function () {
+			var n = numbers();
+			return n ? n.restore() : 0;
+		},
+
+		version: API_VERSION
 	};
 
 	window.AnchorConsent = api;
@@ -2318,6 +2462,12 @@
 		}
 
 		state = applyGpc(blankState());
+	}
+
+	/** The stored choice's consent id, or null when there is none. */
+	function storedConsentId() {
+		var stored = hasChoice ? readStoredConsent() : null;
+		return (stored && stored.id) ? String(stored.id) : null;
 	}
 
 	/**
@@ -2644,7 +2794,16 @@
 	}
 
 	resolveInitialState();
+	numbersGranted = !!state[NUMBERS_CATEGORY];
 	earlyBoot();
+
+	// An immediate relax (cached posture answer, a fast response, or the
+	// timezone tier) is a change of effective state like any other: scripts
+	// in <head> that subscribed to the document event hear it (contract 4).
+	if (relaxed) {
+		notifyChange(null);
+	}
+	dispatch('anchor-consent-ready', changeDetail(storedConsentId()));
 
 	if (awaitingPosture) {
 		deferredPostureSource().on(onLatePosture);

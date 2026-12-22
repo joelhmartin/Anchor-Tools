@@ -164,6 +164,20 @@ class Test_Events_Email_Inheritance extends Anchor_Events_TestCase {
 		$this->assertContains( 'Bcc: archive@example.test', $headers );
 	}
 
+	public function test_reply_to_takes_a_list() {
+		$id = self::factory()->post->create( [ 'post_type' => 'event', 'post_status' => 'publish' ] );
+		update_post_meta( $id, '_anchor_event_email_reply_to_address', 'one@example.test, not-an-address, two@example.test' );
+		update_post_meta( $id, '_anchor_event_email_reply_to_name', 'Course Team' );
+
+		$headers = $this->module()->email_headers( [], $id );
+		$this->assertContains( 'Reply-To: Course Team <one@example.test>, two@example.test', $headers );
+	}
+
+	public function test_site_reply_to_list_is_saved_as_a_list() {
+		$out = $this->module()->sanitize_settings( [ 'email_reply_to_address' => "a@example.test; b@example.test, junk" ] );
+		$this->assertSame( 'a@example.test, b@example.test', $out['email_reply_to_address'] );
+	}
+
 	public function test_cta_inherits_and_main_can_still_remove_the_button() {
 		list( $main, $dates ) = $this->group();
 		update_post_meta( $main, '_anchor_event_email_cta2_label_confirmation', 'Book the hotel' );

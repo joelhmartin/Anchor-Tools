@@ -24,6 +24,10 @@ Usage:
 
 == Changelog ==
 
+= 3.53.2 =
+* Events: Reply-To takes a list of addresses, so a reply to a confirmation, reminder or roster email can go to a whole team. Separate addresses with commas, in Events → Settings → Email and in each event's own "Who these emails come from" box. The Reply-To name goes on the first address. An event's own list replaces the site-wide one; anything that is not an address is dropped and the editor is told which.
+* Announcements: the Reply-to setting takes a comma-separated list too.
+
 = 3.53.1 =
 * Every icon-only close, remove, dismiss, clear and previous/next button in the plugin is now an SVG icon (Font Awesome Free xmark and chevrons, inlined, so no icon font is downloaded) instead of the text characters ×, ‹, ›, ← and →: Gallery (lightbox, theater, side panel, inline player, admin), Universal Popups, Accessibility widget, Events (lightbox, gallery, calendar, admin and manager), Agreements checkout, Compliance preferences, CTM Forms thank-you popup, Library file manager, Post Display slider, Quick Edit, Reviews slider, Social Feed, Store Locator, Code Snippets and Announcements. They come from one shared source, includes/class-anchor-icons.php (PHP Anchor_Icons::svg(), JS window.AnchorIcons through the 'anchor-icons' script handle). Text links such as "← Back" and breadcrumb separators are unchanged.
 * Universal Popups: a video card ([anchor_popup]) opens its popup again on pages that have the card but not the popup's trigger class. Since the "skip popups whose trigger isn't on the page" check, those cards did nothing when clicked.

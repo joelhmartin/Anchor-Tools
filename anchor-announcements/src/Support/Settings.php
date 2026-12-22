@@ -39,7 +39,11 @@ final class Settings {
 		$clean = [
 			'from_name'      => \sanitize_text_field( (string) ( $raw['from_name'] ?? '' ) ),
 			'from_email'     => (string) \sanitize_email( (string) ( $raw['from_email'] ?? '' ) ),
-			'reply_to'       => (string) \sanitize_email( (string) ( $raw['reply_to'] ?? '' ) ),
+			// A list: replies can go to a whole team. Anything that is not an address is dropped.
+			'reply_to'       => \implode( ', ', \array_values( \array_unique( \array_filter( \array_map(
+				static function ( $a ) { return (string) \sanitize_email( \trim( $a ) ); },
+				\preg_split( '/[,;\s]+/', (string) ( $raw['reply_to'] ?? '' ), -1, PREG_SPLIT_NO_EMPTY )
+			) ) ) ) ),
 			'footer_address' => \sanitize_textarea_field( (string) ( $raw['footer_address'] ?? '' ) ),
 			'brand_color'    => $color ? $color : '#1a4f48',
 			'logo_id'        => self::image_id( $raw['logo_id'] ?? 0 ),

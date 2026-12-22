@@ -2064,12 +2064,18 @@ class Module {
                 : 'From: ' . $from_email;
         }
 
-        $reply_email = \sanitize_email( $ev( 'email_reply_to_address', $settings['email_reply_to_address'] ?? '' ) );
-        if ( $reply_email ) {
+        // Reply-To takes a list: a reply to an event email often belongs to a
+        // team (organizers, coordinators), not one person. The name applies to
+        // the first address only; the rest go out bare. An event's own list
+        // REPLACES the site-wide one (unlike Cc/Bcc), because whoever answers
+        // an event's replies is a per-event decision.
+        $reply_list = $this->email_address_list( $ev( 'email_reply_to_address', $settings['email_reply_to_address'] ?? '' ) );
+        if ( $reply_list ) {
             $reply_name = \sanitize_text_field( $ev( 'email_reply_to_name', $settings['email_reply_to_name'] ?? '' ) );
-            $headers[] = $reply_name !== ''
-                ? sprintf( 'Reply-To: %s <%s>', $this->encode_email_name( $reply_name ), $reply_email )
-                : 'Reply-To: ' . $reply_email;
+            if ( $reply_name !== '' ) {
+                $reply_list[0] = sprintf( '%s <%s>', $this->encode_email_name( $reply_name ), $reply_list[0] );
+            }
+            $headers[] = 'Reply-To: ' . \implode( ', ', \array_unique( $reply_list ) );
         }
 
         // Cc and Bcc take a list. The event's list ADDS to the site-wide one
@@ -5232,7 +5238,7 @@ __( 'Your registration for <strong>{event_title}</strong> on {event_date} has be
         $fields = [
             'email_from_name'        => 'sanitize_text_field',
             'email_from_address'     => 'sanitize_email',
-            'email_reply_to_address' => 'sanitize_email',
+            'email_reply_to_address' => 'list',
             'email_cc'               => 'list',
             'email_bcc'              => 'list',
         ];
@@ -5252,7 +5258,7 @@ __( 'Your registration for <strong>{event_title}</strong> on {event_date} has be
                 $dropped = $split['dropped'];
                 if ( ! empty( $dropped ) ) {
                     $this->queue_group_notice(
-                        $key === 'email_bcc' ? 'email_bcc_invalid' : 'email_cc_invalid',
+                        [ 'email_bcc' => 'email_bcc_invalid', 'email_reply_to_address' => 'email_reply_to_invalid' ][ $key ] ?? 'email_cc_invalid',
                         $post_id,
                         \implode( ', ', $dropped )
                     );
@@ -7728,6 +7734,10 @@ __( 'Your registration for <strong>{event_title}</strong> on {event_date} has be
                 'level' => 'warning',
                 'message' => \__( 'Some Bcc addresses were not valid email addresses and were not saved.', 'anchor-schema' ),
             ],
+            'email_reply_to_invalid' => [
+                'level' => 'warning',
+                'message' => \__( 'Some Reply-To addresses were not valid email addresses and were not saved.', 'anchor-schema' ),
+            ],
             // Not a guard: the rest of the save went through. The refused field
             // kept the value it already had — see normalize_one_embed().
             'stream_embed_invalid' => [
@@ -10096,7 +10106,7 @@ __( 'Your registration for <strong>{event_title}</strong> on {event_date} has be
                 $sender_fields = [
                     'email_from_name'        => [ __( 'From name', 'anchor-schema' ),  'text',  \get_option( 'blogname' ) ],
                     'email_from_address'     => [ __( 'From email', 'anchor-schema' ), 'email', '' ],
-                    'email_reply_to_address' => [ __( 'Reply-To', 'anchor-schema' ),   'email', '' ],
+                    'email_reply_to_address' => [ __( 'Reply-To', 'anchor-schema' ),   'text',  'one@example.com, two@example.com' ],
                     'email_cc'               => [ __( 'CC', 'anchor-schema' ),         'text',  'one@example.com, two@example.com' ],
                     'email_bcc'              => [ __( 'BCC', 'anchor-schema' ),        'text',  'one@example.com, two@example.com' ],
                 ];
@@ -12335,7 +12345,7 @@ __( 'Your registration for <strong>{event_title}</strong> on {event_date} has be
             $email_text_field( 'email_reply_to_name', 'text', '' );
         }, 'anchor_events_settings', 'anchor_events_email_sender' );
         \add_settings_field( 'email_reply_to_address', __( 'Reply-To email', 'anchor-schema' ), function() use ( $email_text_field ) {
-            $email_text_field( 'email_reply_to_address', 'email', '' );
+            $email_text_field( 'email_reply_to_address', 'text', 'one@example.com, two@example.com' );
         }, 'anchor_events_settings', 'anchor_events_email_sender' );
         \add_settings_field( 'email_cc', __( 'CC (optional)', 'anchor-schema' ), function() use ( $email_text_field ) {
             $email_text_field( 'email_cc', 'text', 'one@example.com, two@example.com' );
@@ -12769,7 +12779,7 @@ __( 'Your registration for <strong>{event_title}</strong> on {event_date} has be
         $output['email_from_name']        = sanitize_text_field( $input['email_from_name'] ?? '' );
         $output['email_from_address']     = sanitize_email( $input['email_from_address'] ?? '' );
         $output['email_reply_to_name']    = sanitize_text_field( $input['email_reply_to_name'] ?? '' );
-        $output['email_reply_to_address'] = sanitize_email( $input['email_reply_to_address'] ?? '' );
+        $output['email_reply_to_address'] = \implode( ', ', $this->email_address_list( $input['email_reply_to_address'] ?? '' ) );
         $output['email_cc']               = \implode( ', ', $this->email_address_list( $input['email_cc'] ?? '' ) );
         $output['email_bcc']              = \implode( ', ', $this->email_address_list( $input['email_bcc'] ?? '' ) );
         $output['email_logo_url']         = esc_url_raw( $input['email_logo_url'] ?? '' );

@@ -39,7 +39,8 @@
 	 * with a different API shape is still allowed to take over from a
 	 * stale copy; an identical build never runs twice.
 	 * =================================================================== */
-	if (window.AnchorConsent && window.AnchorConsent.version === 1) {
+	var API_VERSION = 2; // see the contract above `var api` (SECTION 17)
+	if (window.AnchorConsent && window.AnchorConsent.version === API_VERSION) {
 		return;
 	}
 
@@ -113,6 +114,7 @@
 
 	var COOKIE_NAME = D.cookieName || 'anchor_consent';
 	var COOKIE_PATTERNS = (D.cookiePatterns && typeof D.cookiePatterns === 'object') ? D.cookiePatterns : {};
+	var STORAGE_PATTERNS = (D.storagePatterns && typeof D.storagePatterns === 'object') ? D.storagePatterns : {};
 	var SIGNAL_MAP = (D.signalMap && typeof D.signalMap === 'object') ? D.signalMap : {};
 	var I18N = (D.i18n && typeof D.i18n === 'object') ? D.i18n : {};
 	var CTM = (D.ctm && typeof D.ctm === 'object') ? D.ctm : { enabled: false, category: 'marketing' };
@@ -518,6 +520,53 @@
 			removed++;
 		}
 
+		return removed;
+	}
+
+	/**
+	 * Remove every Web Storage key (localStorage AND sessionStorage) that a
+	 * registry service of a currently-denied category declared under
+	 * `storage`. Both stores are swept because a script may fall back from
+	 * one to the other (Anchor Call Tracking keeps its session in
+	 * localStorage, else sessionStorage). The module's own keys
+	 * (`anchor_cmp_*`) are never touched, as a second guard beside the
+	 * registry never listing them.
+	 *
+	 * @return {number} keys removed.
+	 */
+	function sweepDeniedStorage() {
+		var denied = [];
+		var granted = [];
+		for (var cat in STORAGE_PATTERNS) {
+			if (!hasOwn(STORAGE_PATTERNS, cat) || 'necessary' === cat) { continue; }
+			if (state[cat]) {
+				granted = granted.concat(STORAGE_PATTERNS[cat] || []);
+			} else {
+				denied = denied.concat(STORAGE_PATTERNS[cat] || []);
+			}
+		}
+		if (!denied.length) { return 0; }
+
+		var removed = 0;
+		var stores = ['localStorage', 'sessionStorage'];
+		for (var s = 0; s < stores.length; s++) {
+			var store = null;
+			try { store = window[stores[s]]; } catch (e) { store = null; } // blocked storage throws
+			if (!store) { continue; }
+			try {
+				// Collect first: removing while indexing shifts the keys.
+				var doomed = [];
+				for (var i = 0; i < store.length; i++) {
+					var key = store.key(i);
+					if (!key || 0 === key.indexOf('anchor_cmp_')) { continue; }
+					if (matchesAny(key, denied) && !matchesAny(key, granted)) { doomed.push(key); }
+				}
+				for (var k = 0; k < doomed.length; k++) {
+					store.removeItem(doomed[k]);
+					removed++;
+				}
+			} catch (e) { /* storage fault: nothing more to do */ }
+		}
 		return removed;
 	}
 
@@ -1021,7 +1070,11 @@
 			var payload = {
 				consent_id: consentId,
 				categories: categories,
-				method: method
+				method: method,
+				// The posture this page actually showed the visitor (strict,
+				// or optout after a relax), for the audit row. On a cached
+				// page the server cannot know it from the request.
+				posture: ('optout' === posture) ? 'optout' : 'strict'
 			};
 			// The policy version this choice was made against (payload
 			// `policyVersion`, normalized in Section 1). On a full-page-
@@ -1067,27 +1120,63 @@
 
 	var listeners = { change: [] };
 
+	function changeDetail(consentId) {
+		return { categories: cloneState(), consentId: consentId, posture: posture };
+	}
+
+	function dispatch(name, detail) {
+		var evt;
+		try {
+			evt = new window.CustomEvent(name, { bubbles: true, cancelable: false, detail: detail });
+		} catch (e) {
+			evt = document.createEvent('CustomEvent');
+			evt.initCustomEvent(name, true, false, detail);
+		}
+		document.dispatchEvent(evt);
+	}
+
+	/**
+	 * Every change of EFFECTIVE consent goes through here: a recorded choice
+	 * (consentId set) and the provisional strict -> opt-out relax
+	 * (consentId null). Subscribers, the document event, and the
+	 * phone-number guard all see the same state.
+	 */
 	function notifyChange(consentId) {
+		guardNumbers();
+
 		var subscribers = listeners.change.slice();
 		for (var i = 0; i < subscribers.length; i++) {
 			try {
-				subscribers[i]({ categories: cloneState(), consentId: consentId });
+				subscribers[i](changeDetail(consentId));
 			} catch (e) { /* one bad subscriber must not stop the others */ }
 		}
 
-		var detail = { categories: cloneState(), consentId: consentId };
-		var evt;
-		try {
-			evt = new window.CustomEvent('anchor-consent-change', {
-				bubbles: true,
-				cancelable: false,
-				detail: detail
-			});
-		} catch (e) {
-			evt = document.createEvent('CustomEvent');
-			evt.initCustomEvent('anchor-consent-change', true, false, detail);
+		dispatch('anchor-consent-change', changeDetail(consentId));
+	}
+
+	/* --- Original phone numbers (assets/numbers.js) --------------------- */
+
+	var NUMBERS_CATEGORY = 'marketing';
+	var numbersGranted = null; // marketing grant the guard last saw
+
+	function numbers() {
+		var n = window.AnchorComplianceNumbers;
+		return (n && typeof n.restore === 'function' && typeof n.guard === 'function') ? n : null;
+	}
+
+	/**
+	 * A transition to marketing DENIED puts the page's original numbers back
+	 * and keeps them there (a swap script already running on this page would
+	 * re-swap); a grant stops that. A page that starts denied needs nothing:
+	 * the swap scripts are blocked there, so nothing was swapped.
+	 */
+	function guardNumbers() {
+		var granted = !!state[NUMBERS_CATEGORY];
+		var n = numbers();
+		if (n && null !== numbersGranted && granted !== numbersGranted) {
+			n.guard(!granted);
 		}
-		document.dispatchEvent(evt);
+		numbersGranted = granted;
 	}
 
 	/* ===================================================================
@@ -1106,6 +1195,33 @@
 	var hasChoice = false;   // a consent cookie exists for this policy version
 	var posture = 'strict';  // effective posture after the relax tier
 	var relaxed = false;
+	var awaitingPosture = false; // cache-friendly page, real posture not known yet
+	var domReady = false;        // boot() has run
+	var presented = false;       // present() has run
+	var POSTURE_UI_WAIT_MS = 1500; // how long the banner waits for a pending posture answer
+
+	/**
+	 * The visitor made a choice on THIS pageview, whether or not the cookie
+	 * persisted (cookies blocked leaves hasChoice false). Shared with the
+	 * head bootstrap (assets/posture.js defines it first) through one window
+	 * flag, so a posture answer that lands after the visitor rejected can
+	 * never grant what they just refused: neither the head's early Consent
+	 * Mode update nor the runtime's late relax.
+	 */
+	var CHOICE_FLAG = 'AnchorComplianceChoiceMade';
+
+	function markChoiceMade() {
+		try { window[CHOICE_FLAG] = true; } catch (e) { /* ignore */ }
+	}
+
+	function choiceMade() {
+		return hasChoice || true === window[CHOICE_FLAG];
+	}
+
+	/** Is the preference panel the thing the visitor is looking at? */
+	function prefsOpen() {
+		return !!(prefs && !prefs.hasAttribute('hidden'));
+	}
 
 	function cacheDom() {
 		root = document.getElementById('anchor-cmp');
@@ -1453,6 +1569,7 @@
 	function setConsent(categories, method, opts) {
 		opts = opts || {};
 		var chosen = normalizeCategories(categories);
+		markChoiceMade();
 
 		// Identical decision, same instant: collapse it to a single record.
 		// A DIFFERENT decision inside the window is always honored — a visitor
@@ -1510,6 +1627,7 @@
 
 		activate(grantedList());
 		sweepDeniedCookies();
+		sweepDeniedStorage();
 		pushConsentMode();
 		postRecord(consentId, chosen, method);
 		notifyChange(consentId);
@@ -1598,13 +1716,32 @@
 		}
 	}
 
-	function refreshCheckboxes() {
+	/**
+	 * Sync the category toggles with the live state. A full refresh (opening
+	 * the panel, after a choice) also forgets which toggles the visitor
+	 * edited. `untouchedOnly` is for a state change the visitor did not make
+	 * (the late strict -> opt-out relax while the panel is open): toggles
+	 * the visitor already flipped keep their value.
+	 *
+	 * @param {boolean} untouchedOnly
+	 */
+	function refreshCheckboxes(untouchedOnly) {
 		each(qsa('[data-anchor-category]'), function (input) {
 			var cat = input.getAttribute('data-anchor-category');
 			if (!inArray(cat, ALL_CATEGORIES)) { return; }
 			if ('necessary' === cat) { return; } // locked on, never touched
+			if (untouchedOnly && true === input.__anchorTouched) { return; }
+			input.__anchorTouched = false;
 			input.checked = !!state[cat];
 		});
+	}
+
+	/** Remembers which category toggles the visitor changed by hand. */
+	function onToggleChange(e) {
+		var input = e && e.target;
+		if (input && input.getAttribute && null !== input.getAttribute('data-anchor-category')) {
+			input.__anchorTouched = true;
+		}
 	}
 
 	function readCheckboxes() {
@@ -2162,6 +2299,53 @@
 
 	/* ===================================================================
 	 * SECTION 17 — Public API.
+	 *
+	 * CONTRACT FOR OTHER SCRIPTS (API version 2). Anchor Call Tracking (the
+	 * dashboard's anchor-tracking.js) and any other consent-aware script rely
+	 * on exactly this. Change it only together with a version bump, and
+	 * keep "Front-end runtime contract" in
+	 * docs/superpowers/specs/2026-08-07-anchor-compliance-design.md in step.
+	 *
+	 *  1. Detection. window.AnchorCompliancePosture exists from <head> (an
+	 *     inline script at wp_head priority 1) on every page where the
+	 *     module is on. If it is absent, the page has no Anchor Compliance.
+	 *  2. Readiness. window.AnchorConsent (version === 2) exists once this
+	 *     footer script has run, and the document then receives the event
+	 *     'anchor-consent-ready' (detail as in 4). A script that runs earlier
+	 *     checks window.AnchorConsent first and otherwise waits for that
+	 *     event; until then it treats every category but necessary as
+	 *     denied.
+	 *  3. Current state. AnchorConsent.has(category) is the effective grant
+	 *     right now: the visitor's stored choice with GPC applied when there
+	 *     is one, otherwise the posture default. An undecided visitor in an
+	 *     opt-out region (US) gets true once the posture is known; a strict
+	 *     region gets false; a cached strict page gives false until its
+	 *     posture answer (or the timezone fallback) relaxes it. GPC forces
+	 *     analytics and marketing to false. AnchorConsent.get() returns
+	 *     { necessary, functional, analytics, marketing } as booleans.
+	 *  4. Changes. Every change of effective state fires both
+	 *     AnchorConsent.on('change', fn) and the document event
+	 *     'anchor-consent-change': accept, reject, a preference save, the Do
+	 *     Not Sell link, a GPC opt-out, an embed's accept-and-load, and the
+	 *     strict -> opt-out relax (immediate, late posture answer, or the
+	 *     timezone fallback). It fires after blocked scripts were activated
+	 *     and denied cookies and storage were deleted. detail =
+	 *     { categories: { necessary, functional, analytics, marketing },
+	 *       consentId: string | null (null for the relax: no choice is
+	 *       recorded), posture: 'strict' | 'optout' }.
+	 *     detail.categories.marketing is the new marketing state. The same
+	 *     state can be announced twice (a repeated choice); compare with the
+	 *     last value if only edges matter.
+	 *  5. Phone numbers. AnchorConsent.restoreNumbers() writes back every
+	 *     phone number and tel: link as the page first showed them and
+	 *     returns how many it changed. The module itself does this on every
+	 *     change to marketing denied and repeats it every 250 ms until
+	 *     marketing is granted again.
+	 *  6. Storage. On a change to marketing denied the module deletes the
+	 *     registered cookies and Web Storage keys of the marketing services
+	 *     (for Anchor Call Tracking see 'storage' in
+	 *     class-service-registry.php). A script must still stop writing them
+	 *     while marketing is denied.
 	 * =================================================================== */
 
 	var api = {
@@ -2232,7 +2416,18 @@
 			syncObserver();
 		},
 
-		version: 1
+		/**
+		 * Puts every phone number and tel: link back to what the page first
+		 * showed (contract point 5). Safe to call any time.
+		 *
+		 * @return {number} how many were changed back.
+		 */
+		restoreNumbers: function () {
+			var n = numbers();
+			return n ? n.restore() : 0;
+		},
+
+		version: API_VERSION
 	};
 
 	window.AnchorConsent = api;
@@ -2256,32 +2451,155 @@
 			return;
 		}
 
-		// --- Strict, with no stored choice. Consider the relax tier. -----
+		// --- Strict, with no stored choice. ------------------------------
 		//
-		// GUARD: clientCountryIsStrict() is consulted here and NOWHERE else.
-		// It can only ever move strict -> optout. It is never reachable when
-		// D.posture is already 'optout', because a false negative there would
-		// TIGHTEN nothing but a false positive would be meaningless, while
-		// the reverse mistake — relaxing a genuinely strict visitor — is the
-		// only one that creates a compliance failure. Constraining the call
-		// site to this single branch makes that direction structural rather
-		// than a matter of reading the function body correctly.
-		//
-		// It is also skipped when GPC is present: a visitor who has asked not
-		// to be tracked gets no provisional grant regardless of geography.
-		if (D.allowClientRelax && !gpcActive && null === stored) {
-			if (false === clientCountryIsStrict()) {
-				relaxed = true;
-				posture = 'optout';
-				// Provisional only. NO cookie is written — the visitor has
-				// made no choice, and a cookie would suppress the notice on
-				// every subsequent page.
-				state = applyGpc(mapFromList(null, true));
+		// Cache-friendly page: the server printed the shared strict variant
+		// for EVERY undecided visitor, so D.posture is only a placeholder.
+		// The head bootstrap (assets/posture.js) asks the uncached posture
+		// route; use its answer if it is already in (sessionStorage hit or a
+		// fast response), otherwise stay strict and apply it on arrival in
+		// onLatePosture().
+		var source = deferredPostureSource();
+		if (source) {
+			source.request(); // no-op if started; starts it when an invalid cookie made the bootstrap hold off
+			if (!source.result) {
+				awaitingPosture = true;
+			} else if ('optout' === decidePosture(source.result)) {
+				relaxToOptout();
+				rememberOptout();
 				return;
 			}
+			state = applyGpc(blankState());
+			return;
+		}
+
+		// Server-decided strict page (legacy mode, or the bootstrap was
+		// stripped by an optimizer): only the relax tier can loosen it.
+		if (timezoneRelaxes()) {
+			relaxToOptout();
+			return;
 		}
 
 		state = applyGpc(blankState());
+	}
+
+	/** The stored choice's consent id, or null when there is none. */
+	function storedConsentId() {
+		var stored = hasChoice ? readStoredConsent() : null;
+		return (stored && stored.id) ? String(stored.id) : null;
+	}
+
+	/**
+	 * The head bootstrap's posture handle on a cache-friendly page, or null
+	 * when this page's posture was decided by the server.
+	 */
+	function deferredPostureSource() {
+		var source = window.AnchorCompliancePosture;
+		if (true !== D.postureDeferred || !source || typeof source.on !== 'function' || typeof source.request !== 'function') {
+			return null;
+		}
+		return source;
+	}
+
+	/**
+	 * The relax tier (tier 3), for a page that is strict with no stored
+	 * choice.
+	 *
+	 * GUARD: clientCountryIsStrict() is consulted here and NOWHERE else. It
+	 * can only ever move strict -> optout, and this helper is only reached
+	 * from strict states (resolveInitialState's strict branch, and
+	 * decidePosture() when the server could NOT tell the country). A false
+	 * negative tightens nothing; relaxing a genuinely strict visitor is the
+	 * only mistake that creates a compliance failure, and a server-confirmed
+	 * country always outranks this heuristic.
+	 *
+	 * It is also skipped when GPC is present: a visitor who has asked not to
+	 * be tracked gets no provisional grant on a guess about geography.
+	 */
+	function timezoneRelaxes() {
+		return !!D.allowClientRelax && !gpcActive && false === clientCountryIsStrict();
+	}
+
+	/**
+	 * The posture a cache-friendly page should take for a posture-route
+	 * answer: a confirmed opt-out relaxes (GPC still applies on top, through
+	 * applyGpc, exactly as it would on a server-rendered opt-out page); a
+	 * confirmed strict stays strict; an unknown answer (no trusted country
+	 * header, or the request failed) falls back to the timezone tier.
+	 *
+	 * @param {{posture:string, known:boolean}} result
+	 * @return {string} 'optout' | 'strict'
+	 */
+	function decidePosture(result) {
+		if (result && 'optout' === result.posture) { return 'optout'; }
+		if (result && true === result.known) { return 'strict'; }
+		return timezoneRelaxes() ? 'optout' : 'strict';
+	}
+
+	/**
+	 * Keep this session's opt-out decision for the head bootstrap, so the
+	 * next page grants Consent Mode from <head> without a round trip. Matters
+	 * most on hosts that pass no country header (e.g. SiteGround): there the
+	 * server always answers "unknown" and only the timezone tier, which runs
+	 * here in the footer, can relax. sessionStorage in an opt-out posture is
+	 * the same lawful-on-first-paint storage first-touch uses.
+	 */
+	function rememberOptout() {
+		var source = deferredPostureSource();
+		if (source && typeof source.remember === 'function') {
+			try { source.remember(); } catch (e) { /* storage blocked */ }
+		}
+	}
+
+	/**
+	 * Provisional opt-out state for an undecided visitor. NO cookie is
+	 * written: the visitor has made no choice, and a cookie would suppress
+	 * the notice on every subsequent page.
+	 */
+	function relaxToOptout() {
+		relaxed = true;
+		posture = 'optout';
+		state = applyGpc(mapFromList(null, true));
+	}
+
+	/**
+	 * The posture answer arrived after the runtime booted strict. Strict and
+	 * unknown answers leave everything as it is. An opt-out answer does at
+	 * runtime what an opt-out first paint would have done: first-touch,
+	 * activation of the blocked tags, the Consent Mode update, then the UI
+	 * (the banner is still waiting unless present() already timed out).
+	 */
+	function onLatePosture(result) {
+		awaitingPosture = false;
+
+		if (!choiceMade() && 'optout' === decidePosture(result)) {
+			relaxToOptout();
+			rememberOptout();
+			persistFirstTouch();
+			activate(grantedList());
+			syncObserver();
+			pushConsentMode();
+			// consentId null: a provisional posture grant, no recorded choice.
+			notifyChange(null);
+			// A panel opened during the wait showed the strict defaults; show
+			// the relaxed ones, except on toggles the visitor already flipped.
+			if (prefsOpen()) { refreshCheckboxes(true); }
+			if (presented) { downgradeToNotice(); }
+		}
+
+		present();
+	}
+
+	/**
+	 * present() timed out and showed the strict gate before the opt-out
+	 * answer came in: turn the gate into the notice the visitor should have
+	 * had, the same fixups present() applies to an opt-out page.
+	 */
+	function downgradeToNotice() {
+		applyNoticeCopy();
+		setStrictGate(false);
+		if (openDialog === banner) { releaseFocus(); }
+		if (gpcClientOnly) { applyClientGpc(); }
 	}
 
 	/**
@@ -2318,6 +2636,7 @@
 		// iframe placeholders all render outside the banner root.
 		document.addEventListener('click', onClick, false);
 		document.addEventListener('keydown', handleKeydown, false);
+		document.addEventListener('change', onToggleChange, false);
 	}
 
 	function boot() {
@@ -2336,44 +2655,37 @@
 		}
 
 		refreshCheckboxes();
+		domReady = true;
 
-		/* --- GPC, client-side only ----------------------------------- */
-		if (gpcClientOnly) {
-			showGpcNotice();
-
-			var revoking = hasChoice && storedGrantedTracking();
-			if (revoking) {
-				// A stored choice granted analytics or marketing and the
-				// browser is now signalling GPC. That is a genuine change of
-				// state, so it is written, swept and recorded.
-				//
-				// GPC revokes ONLY analytics and marketing. Whatever the
-				// visitor decided about `functional` is carried through
-				// untouched — force-granting it here would turn a withdrawal
-				// signal into a grant the visitor never gave. dnsGrantSet()
-				// is exactly that shape, shared with the do-not-sell link.
-				setConsent(dnsGrantSet(), 'gpc', { silent: true });
-				announce(i18nText('gpc_message', 'Your Global Privacy Control signal has been honored.'));
-			} else if ('optout' === posture && !hasChoice) {
-				// A definitive opt-out for this visitor. Recording it stops
-				// the notice reappearing on every page. Same shared grant
-				// set: functional is default-granted in this posture, so
-				// dnsGrantSet() preserves it — and would equally preserve a
-				// denial if one somehow existed in state.
-				setConsent(dnsGrantSet(), 'gpc', { silent: true });
-				announce(i18nText('gpc_message', 'Your Global Privacy Control signal has been honored.'));
-			} else {
-				// Strict posture with nothing stored: analytics and marketing
-				// are already denied by default, so there is nothing to
-				// change and nothing worth logging once per pageview. The
-				// banner still shows, because functional consent is still an
-				// open question.
-				announce(i18nText('gpc_message', 'Your Global Privacy Control signal has been honored.'));
-			}
+		if (awaitingPosture) {
+			// Cache-friendly page whose posture answer is still in flight.
+			// Scripts stay blocked meanwhile; only the banner waits, so a US
+			// visitor never sees the strict gate flash before the notice.
+			// onLatePosture() presents as soon as the answer lands; this
+			// timer presents the strict gate if it is slow, and a late
+			// opt-out answer then downgrades it (downgradeToNotice).
+			window.setTimeout(present, POSTURE_UI_WAIT_MS);
+			return;
 		}
 
-		if (hasChoice) {
-			closePanels();
+		present();
+	}
+
+	/**
+	 * Show the right banner for the settled posture. Runs once, after boot().
+	 */
+	function present() {
+		if (presented || !domReady || !root) { return; }
+		presented = true;
+
+		if (gpcClientOnly) {
+			applyClientGpc();
+		}
+
+		if (choiceMade()) {
+			// Decided already. A panel still open after an unpersisted choice
+			// carries the save warning; leave it for the visitor to read.
+			if (!prefsOpen()) { closePanels(); }
 			return;
 		}
 
@@ -2386,6 +2698,15 @@
 			// must still land — and on a CACHED strict page relaxed
 			// client-side they are the entire fixup.
 			applyNoticeCopy();
+		}
+
+		if (prefsOpen()) {
+			// The visitor opened the preference panel ([anchor_consent_link])
+			// while the posture answer was pending. Keep it open; only the
+			// posture's page-level effect applies (the banner copy under it
+			// was already swapped above for opt-out).
+			if ('strict' === posture) { setStrictGate(true); }
+			return;
 		}
 
 		showBanner();
@@ -2404,6 +2725,46 @@
 		// Opt-out posture deliberately does NOT steal focus. The notice is
 		// informational; hijacking the caret on every landing page would be
 		// worse for accessibility than leaving it where the visitor put it.
+	}
+
+	/**
+	 * GPC seen by the browser but not by the server (a cached page, or a
+	 * signal the origin never received). Uses the CURRENT posture, so it
+	 * runs from present() and again from downgradeToNotice() when a late
+	 * posture answer relaxes the page.
+	 */
+	function applyClientGpc() {
+		showGpcNotice();
+
+		var revoking = hasChoice && storedGrantedTracking();
+		if (revoking) {
+			// A stored choice granted analytics or marketing and the
+			// browser is now signalling GPC. That is a genuine change of
+			// state, so it is written, swept and recorded.
+			//
+			// GPC revokes ONLY analytics and marketing. Whatever the
+			// visitor decided about `functional` is carried through
+			// untouched — force-granting it here would turn a withdrawal
+			// signal into a grant the visitor never gave. dnsGrantSet()
+			// is exactly that shape, shared with the do-not-sell link.
+			setConsent(dnsGrantSet(), 'gpc', { silent: true });
+			announce(i18nText('gpc_message', 'Your Global Privacy Control signal has been honored.'));
+		} else if ('optout' === posture && !choiceMade()) {
+			// A definitive opt-out for this visitor. Recording it stops
+			// the notice reappearing on every page. Same shared grant
+			// set: functional is default-granted in this posture, so
+			// dnsGrantSet() preserves it — and would equally preserve a
+			// denial if one somehow existed in state.
+			setConsent(dnsGrantSet(), 'gpc', { silent: true });
+			announce(i18nText('gpc_message', 'Your Global Privacy Control signal has been honored.'));
+		} else {
+			// Strict posture with nothing stored: analytics and marketing
+			// are already denied by default, so there is nothing to
+			// change and nothing worth logging once per pageview. The
+			// banner still shows, because functional consent is still an
+			// open question.
+			announce(i18nText('gpc_message', 'Your Global Privacy Control signal has been honored.'));
+		}
 	}
 
 	/**
@@ -2456,7 +2817,20 @@
 	}
 
 	resolveInitialState();
+	numbersGranted = !!state[NUMBERS_CATEGORY];
 	earlyBoot();
+
+	// An immediate relax (cached posture answer, a fast response, or the
+	// timezone tier) is a change of effective state like any other: scripts
+	// in <head> that subscribed to the document event hear it (contract 4).
+	if (relaxed) {
+		notifyChange(null);
+	}
+	dispatch('anchor-consent-ready', changeDetail(storedConsentId()));
+
+	if (awaitingPosture) {
+		deferredPostureSource().on(onLatePosture);
+	}
 
 	if (document.readyState === 'loading') {
 		document.addEventListener('DOMContentLoaded', boot, false);

@@ -334,4 +334,72 @@ class Test_Compliance_Rest extends WP_UnitTestCase {
 		$this->assertSame( 200, $res->get_status() );
 		$this->assertTrue( $res->get_data()['ok'] );
 	}
+
+	/* --- the audit row records the posture the visitor SAW ------------- */
+
+	/**
+	 * A consent POST through a FRESH Rest + Geo pair: the module's shared
+	 * geo memoizes the first country it resolves for the whole process, so
+	 * a header set by one test would leak into the next through dispatch().
+	 */
+	private function record_fresh( array $params ) {
+		$this->posted_consent_ids[] = $params['consent_id'];
+		$rest = new Anchor_Compliance_Rest( new Anchor_Compliance_Consent_Log(), new Anchor_Compliance_Geo() );
+		$req  = new WP_REST_Request( 'POST', '/anchor-compliance/v1/consent' );
+		foreach ( $params as $k => $v ) {
+			$req->set_param( $k, $v );
+		}
+		$res  = $rest->handle_consent( $req );
+		$rows = ( new Anchor_Compliance_Consent_Log() )->query();
+		return [ $res, $rows ];
+	}
+
+	public function test_row_records_the_posture_the_page_showed_not_the_geo_guess() {
+		$_SERVER['HTTP_CF_IPCOUNTRY'] = 'US';
+		list( $res, $rows ) = $this->record_fresh( [
+			'consent_id' => 'aaaa0001-0000-4000-8000-000000000000',
+			'categories' => [ 'necessary' ],
+			'method'     => 'banner',
+			'posture'    => 'strict', // shared strict page, visitor chose before the relax
+		] );
+		unset( $_SERVER['HTTP_CF_IPCOUNTRY'] );
+
+		$this->assertSame( 200, $res->get_status() );
+		$this->assertSame( 'strict', $rows[0]->posture, 'The proof must describe the experience shown.' );
+		$this->assertSame( 'US', $rows[0]->region, 'The raw geo country is still stored separately.' );
+	}
+
+	public function test_row_records_an_optout_after_a_client_relax() {
+		unset( $_SERVER['HTTP_CF_IPCOUNTRY'] );
+		list( $res, $rows ) = $this->record_fresh( [
+			'consent_id' => 'aaaa0002-0000-4000-8000-000000000000',
+			'categories' => [ 'necessary', 'analytics', 'marketing' ],
+			'method'     => 'banner',
+			'posture'    => 'optout', // no country header, relaxed by the timezone tier
+		] );
+		$this->assertSame( 200, $res->get_status() );
+		$this->assertSame( 'optout', $rows[0]->posture );
+		$this->assertSame( '', $rows[0]->region );
+	}
+
+	public function test_posture_outside_the_two_values_is_rejected() {
+		$res = $this->post( [
+			'consent_id' => 'aaaa0003-0000-4000-8000-000000000000',
+			'categories' => [ 'necessary' ],
+			'method'     => 'banner',
+			'posture'    => 'granted',
+		] );
+		$this->assertSame( 400, $res->get_status() );
+	}
+
+	public function test_absent_posture_falls_back_to_the_geo_posture() {
+		$_SERVER['HTTP_CF_IPCOUNTRY'] = 'DE';
+		list( , $rows ) = $this->record_fresh( [
+			'consent_id' => 'aaaa0004-0000-4000-8000-000000000000',
+			'categories' => [ 'necessary' ],
+			'method'     => 'banner',
+		] );
+		unset( $_SERVER['HTTP_CF_IPCOUNTRY'] );
+		$this->assertSame( 'strict', $rows[0]->posture );
+	}
 }

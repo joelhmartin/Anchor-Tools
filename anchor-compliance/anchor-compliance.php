@@ -21,7 +21,7 @@ class Anchor_Compliance_Module {
 	 * only the fallback when a file can't be stat'd — but bump it anyway when
 	 * assets change, so the fallback path still busts caches.
 	 */
-	const VERSION = '1.0.1';
+	const VERSION = '1.1.0';
 
 	/** @var self|null */
 	private static $instance = null;
@@ -37,6 +37,9 @@ class Anchor_Compliance_Module {
 
 	/** @var Anchor_Compliance_Service_Registry */
 	public $registry;
+
+	/** @var Anchor_Compliance_Page_Posture */
+	public $page_posture;
 
 	/** @var Anchor_Compliance_Consent_Mode */
 	public $consent_mode;
@@ -84,12 +87,19 @@ class Anchor_Compliance_Module {
 		$this->geo      = new Anchor_Compliance_Geo();
 		$this->registry = new Anchor_Compliance_Service_Registry();
 
-		$this->consent_mode  = new Anchor_Compliance_Consent_Mode( $this->state, $this->geo );
-		$this->blocker       = new Anchor_Compliance_Script_Blocker( $this->registry, $this->state, $this->geo );
+		// Every RENDER path gets the page posture (the posture this response's
+		// HTML carries: always strict for an undecided visitor in
+		// cache-friendly mode) in place of the raw geo. Only the REST surface
+		// keeps the raw geo, because it reports and logs where the visitor
+		// really is. See Anchor_Compliance_Page_Posture.
+		$this->page_posture = new Anchor_Compliance_Page_Posture( $this->geo, $this->state );
+
+		$this->consent_mode  = new Anchor_Compliance_Consent_Mode( $this->state, $this->page_posture );
+		$this->blocker       = new Anchor_Compliance_Script_Blocker( $this->registry, $this->state, $this->page_posture );
 		$this->log           = new Anchor_Compliance_Consent_Log();
 		$this->rest          = new Anchor_Compliance_Rest( $this->log, $this->geo );
-		$this->banner        = new Anchor_Compliance_Banner( $this->state, $this->geo, $this->registry, $this->consent_mode );
-		$this->snippets      = new Anchor_Compliance_Snippets_Bridge( $this->state, $this->geo );
+		$this->banner        = new Anchor_Compliance_Banner( $this->state, $this->page_posture, $this->registry, $this->consent_mode );
+		$this->snippets      = new Anchor_Compliance_Snippets_Bridge( $this->state, $this->page_posture );
 		$this->cookie_policy = new Anchor_Compliance_Cookie_Policy();
 		$this->dsar          = new Anchor_Compliance_Dsar();
 
@@ -142,6 +152,9 @@ class Anchor_Compliance_Module {
 			add_action( 'send_headers', [ $this->banner, 'maybe_send_no_cache_headers' ] );
 
 			add_action( 'wp_head', [ $this->consent_mode, 'emit_defaults' ], 1 );
+			// Same priority, registered after: its early `consent update`
+			// must follow the `consent default` above in the dataLayer.
+			add_action( 'wp_head', [ $this->page_posture, 'emit_bootstrap' ], 1 );
 
 			// Priority 0, deliberately BEFORE anchor-optimize's rewriter
 			// (template_redirect priority 1): with nested output buffers the
@@ -236,6 +249,7 @@ class Anchor_Compliance_Module {
 		require_once $dir . 'class-settings.php';
 		require_once $dir . 'class-consent-state.php';
 		require_once $dir . 'class-geo.php';
+		require_once $dir . 'class-page-posture.php';
 		require_once $dir . 'class-service-registry.php';
 		require_once $dir . 'class-consent-mode.php';
 		require_once $dir . 'class-script-blocker.php';

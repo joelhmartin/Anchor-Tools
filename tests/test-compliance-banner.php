@@ -423,10 +423,16 @@ class Test_Compliance_Banner extends WP_UnitTestCase {
 	 * HTML, so consent-variant responses must opt out of shared page caches:
 	 * always while the visitor has no valid consent cookie, always under
 	 * strict posture — but a consented opt-out visitor stays cacheable.
+	 *
+	 * This is the LEGACY rule (advanced.cache_friendly off). The default
+	 * cache-friendly matrix lives in test-compliance-page-posture.php.
 	 */
 	public function test_no_store_decision_matrix() {
 		// D009 (Wave B): geo headers are only honored under a declared trusted proxy.
-		update_option( Anchor_Compliance_Module::OPTION_KEY, [ 'regions' => [ 'trusted_proxy' => 'cloudflare' ] ], false );
+		update_option( Anchor_Compliance_Module::OPTION_KEY, [
+			'regions'  => [ 'trusted_proxy' => 'cloudflare' ],
+			'advanced' => [ 'cache_friendly' => false ],
+		], false );
 		$cookie = Anchor_Compliance_Consent_State::encode( [
 			'id' => 'c0ffee00-0000-4000-8000-000000000000', 'ts' => time(), 'v' => 1, 'cats' => [ 'analytics' ],
 		] );

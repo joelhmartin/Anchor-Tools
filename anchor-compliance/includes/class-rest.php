@@ -3,9 +3,13 @@
  * Anchor Compliance — REST surface.
  *
  * The consent cookie is written client-side so full-page caches are never
- * involved in the consent decision; this endpoint exists only to author the
- * server-side audit record of that choice. It does not set cookies, does
- * not decide consent, and does not gate anything.
+ * involved in the consent decision. Two routes:
+ *
+ * - POST /consent authors the server-side audit record of a choice. It does
+ *   not set cookies, does not decide consent, and does not gate anything.
+ * - GET /posture tells the runtime on a cache-friendly (shared strict) page
+ *   which posture this visitor really gets, from the edge country header
+ *   only. See Anchor_Compliance_Page_Posture.
  */
 
 if ( ! defined( 'ABSPATH' ) ) { exit; }
@@ -29,6 +33,15 @@ class Anchor_Compliance_Rest {
 	}
 
 	public function register_routes() {
+		register_rest_route( self::NAMESPACE, '/posture', [
+			'methods'             => 'GET',
+			// Public on purpose: every anonymous visitor on a cached page asks
+			// it. It reads only this request's own headers, writes nothing,
+			// makes no outbound call, and returns one word about the caller.
+			'permission_callback' => '__return_true',
+			'callback'            => [ $this, 'handle_posture' ],
+		] );
+
 		register_rest_route( self::NAMESPACE, '/consent', [
 			'methods'             => 'POST',
 			// Public and unauthenticated on purpose: anonymous visitors must be
@@ -73,6 +86,22 @@ class Anchor_Compliance_Rest {
 						return in_array( $v, Anchor_Compliance_Consent_Log::VALID_METHODS, true );
 					},
 				],
+				'posture' => [
+					'required'          => false,
+					'type'              => 'string',
+					// The posture the page actually SHOWED the visitor when
+					// they chose: 'strict', or 'optout' once the runtime
+					// relaxed it. On a cache-friendly page the server cannot
+					// know this from the request (the HTML is the shared
+					// strict page and the relax happens in the browser), so
+					// the client reports it. Only the two values are stored;
+					// a forged value only mislabels the forger's own row.
+					// Absent (an older cached runtime) falls back to the geo
+					// posture, which is what those pages were rendered with.
+					'validate_callback' => static function ( $v ) {
+						return in_array( $v, [ 'strict', 'optout' ], true );
+					},
+				],
 				'policy_version' => [
 					'required'          => false,
 					'type'              => 'integer',
@@ -95,6 +124,39 @@ class Anchor_Compliance_Rest {
 				],
 			],
 		] );
+	}
+
+	/**
+	 * The real posture for the requesting visitor.
+	 *
+	 * Tier 1 only (edge country headers under the configured trust mode):
+	 * country( true ) never falls through to the metered tier-2 IP API, so
+	 * looping on this public route cannot mint paid lookups or per-/24 cache
+	 * rows. Kinsta passes CF-IPCountry, which the default 'edge' trust mode
+	 * honors; a forged header only changes the forger's own banner.
+	 *
+	 * `known` is false when no trusted header gave a country; `posture` is
+	 * then the configured unknown_fallback, and the runtime may consult its
+	 * timezone tier (only when allow_client_relax is on, and only to relax).
+	 *
+	 * The answer differs per visitor, so it must never be cached: no-store on
+	 * the response and DONOTCACHEPAGE for plugin page caches.
+	 */
+	public function handle_posture() {
+		$country = $this->geo->country( true );
+
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true );
+		}
+
+		$response = rest_ensure_response( [
+			'posture' => $this->geo->posture(),
+			'known'   => null !== $country,
+		] );
+		$response->header( 'Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0' );
+		$response->header( 'Pragma', 'no-cache' );
+
+		return $response;
 	}
 
 	public function handle_consent( WP_REST_Request $request ) {
@@ -129,8 +191,13 @@ class Anchor_Compliance_Rest {
 		set_transient( $dedupe_key, 1, self::DEDUPE_WINDOW );
 
 		/*
-		 * Full geo ladder, same as the page render: the audit row must record
-		 * the region/posture the visitor was actually SERVED, and a
+		 * Two separate facts go in the row. `region` is where the geo ladder
+		 * puts the visitor (raw country, '' when unknown). `posture` is the
+		 * experience the visitor actually SAW, as the runtime reports it (see
+		 * the `posture` arg); only without that report does it fall back to
+		 * the geo posture.
+		 *
+		 * Full geo ladder for the region, same as the page render: a
 		 * header-only resolution here contradicted the page whenever tier 2
 		 * decided the served experience. The original reason for skipping the
 		 * remote tier — an attacker rotating spoofed proxy headers to mint
@@ -138,17 +205,20 @@ class Anchor_Compliance_Rest {
 		 * client-IP headers only drive the tier-2 lookup under a declared
 		 * trusted proxy (otherwise REMOTE_ADDR, which a POSTing attacker
 		 * cannot rotate), and results are cached per /24 block. Called before
-		 * posture() on purpose: country() memoizes its result, so the
-		 * subsequent posture() reuses this same resolution instead of
-		 * re-running the ladder.
+		 * posture() on purpose: country() memoizes its result, so a fallback
+		 * posture() reuses this same resolution instead of re-running the
+		 * ladder.
 		 */
 		$region = (string) $this->geo->country();
+
+		$shown   = $request->get_param( 'posture' );
+		$posture = in_array( $shown, [ 'strict', 'optout' ], true ) ? $shown : $this->geo->posture();
 
 		$record = [
 			'consent_id' => $consent_id,
 			'categories' => $categories,
 			'region'     => $region,
-			'posture'    => $this->geo->posture(),
+			'posture'    => $posture,
 			'method'     => $method,
 		];
 		if ( null !== $request->get_param( 'policy_version' ) ) {

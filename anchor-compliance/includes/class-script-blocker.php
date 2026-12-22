@@ -21,6 +21,7 @@ class Anchor_Compliance_Script_Blocker {
 
 	private $registry;
 	private $state;
+	/** @var Anchor_Compliance_Page_Posture|Anchor_Compliance_Geo Posture source (only is_strict() is used). */
 	private $geo;
 	private $blocked = 0;
 

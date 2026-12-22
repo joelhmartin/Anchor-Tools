@@ -63,7 +63,7 @@ final class SettingsPage {
 		$fields = [
 			'from_name'   => [ \__( 'From name', 'anchor-schema' ), 'text', '' ],
 			'from_email'  => [ \__( 'From email', 'anchor-schema' ), 'email', \__( 'Leave empty to use the site default. Must be an address your mail provider can send as.', 'anchor-schema' ) ],
-			'reply_to'    => [ \__( 'Reply-to', 'anchor-schema' ), 'email', '' ],
+			'reply_to'    => [ \__( 'Reply-to', 'anchor-schema' ), 'text', \__( 'One address or several, separated by commas.', 'anchor-schema' ) ],
 			'batch_size'  => [ \__( 'Emails per minute', 'anchor-schema' ), 'number', \__( '1 to 500. Keep within your mail provider\'s rate limit.', 'anchor-schema' ) ],
 		];
 		?>

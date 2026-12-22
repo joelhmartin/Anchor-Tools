@@ -13,6 +13,16 @@ class Anchor_Compliance_Settings {
 	const EXPORT_AUDIT_OPTION = 'anchor_compliance_export_audit';
 	const EXPORT_AUDIT_MAX    = 20;
 
+	/** Every banner layout the front end has styles for. */
+	const LAYOUTS = [ 'tab', 'bar', 'floating', 'modal', 'corner' ];
+
+	/**
+	 * Revision of the STORED option's shape/defaults, kept at the top level
+	 * of the option under `_rev` (get() ignores it; sanitize() stamps it).
+	 * 2 = 3.54.1, the `tab` default (see maybe_migrate()).
+	 */
+	const OPTION_REV = 2;
+
 	public function __construct() {
 		add_filter( 'anchor_settings_tabs', [ $this, 'register_tab' ], 15 );
 		add_action( 'admin_init', [ $this, 'register_settings' ] );
@@ -60,7 +70,11 @@ class Anchor_Compliance_Settings {
 			// win over these defaults, so existing configured sites are
 			// unaffected.
 			'appearance' => [
-				'layout'          => 'floating', // bar | floating | modal | corner
+				// 3.54.1: the default is the compact centred `tab` strip (owner:
+				// the floating card covered accessibility/chat buttons). Sites
+				// still on the old untouched default are moved over once by
+				// maybe_migrate(); any other stored choice is kept.
+				'layout'          => 'tab', // tab | bar | floating | modal | corner
 				'position'        => 'bottom-left',
 				'inherit_brand'   => false,
 				'color_accent'    => '#1a1a1a',
@@ -166,6 +180,49 @@ class Anchor_Compliance_Settings {
 		return $out;
 	}
 
+	/**
+	 * One-time upgrades of the stored option, run on every request from the
+	 * module constructor; costs one array read once done (the option is
+	 * already loaded for get()).
+	 *
+	 * Rev 2 (3.54.1): the default layout moved from the `floating` card at
+	 * `bottom-left` to the `tab` strip. A site whose stored appearance is
+	 * still exactly that old default (layout floating AND position
+	 * bottom-left, or either key absent) is moved to `tab`; a site that chose
+	 * anything else keeps it. A site that never saved the option needs
+	 * nothing: get() already merges in the new default.
+	 *
+	 * Writes without an autoload argument so the option keeps whatever
+	 * autoload the Settings API gave it — it is read on every front-end
+	 * request, and switching it to autoload=false would add a query.
+	 *
+	 * @return bool Whether the stored option was changed.
+	 */
+	public static function maybe_migrate() {
+		$stored = get_option( Anchor_Compliance_Module::OPTION_KEY, null );
+		if ( ! is_array( $stored ) ) {
+			return false;
+		}
+		if ( isset( $stored['_rev'] ) && (int) $stored['_rev'] >= self::OPTION_REV ) {
+			return false;
+		}
+
+		if ( isset( $stored['appearance'] ) && is_array( $stored['appearance'] ) ) {
+			$layout   = $stored['appearance']['layout'] ?? 'floating';
+			$position = $stored['appearance']['position'] ?? 'bottom-left';
+			if ( 'floating' === $layout && 'bottom-left' === $position ) {
+				$stored['appearance']['layout'] = 'tab';
+			}
+		}
+
+		$stored['_rev'] = self::OPTION_REV;
+
+		// Runs at plugins_loaded, before register_settings() (admin_init)
+		// attaches the sanitize callback, so this writes the array as-is.
+		update_option( Anchor_Compliance_Module::OPTION_KEY, $stored ); // phpcs:ignore -- autoload deliberately left as-is, see docblock.
+		return true;
+	}
+
 	public function register_settings() {
 		register_setting( self::OPTION_GROUP, Anchor_Compliance_Module::OPTION_KEY, [
 			'type'              => 'array',
@@ -225,7 +282,7 @@ class Anchor_Compliance_Settings {
 
 		// --- appearance ---
 		$a = isset( $input['appearance'] ) ? (array) $input['appearance'] : [];
-		$out['appearance']['layout']        = in_array( $a['layout'] ?? '', [ 'bar', 'floating', 'modal', 'corner' ], true ) ? $a['layout'] : 'floating';
+		$out['appearance']['layout']        = in_array( $a['layout'] ?? '', self::LAYOUTS, true ) ? $a['layout'] : 'tab';
 		$out['appearance']['position']      = in_array( $a['position'] ?? '', [ 'bottom-left', 'bottom-right', 'bottom-center', 'top' ], true ) ? $a['position'] : 'bottom-left';
 		$out['appearance']['inherit_brand'] = ! empty( $a['inherit_brand'] );
 		foreach ( [ 'color_accent', 'color_surface', 'color_text' ] as $k ) {
@@ -325,6 +382,10 @@ class Anchor_Compliance_Settings {
 		$out['advanced']['honor_gpc']            = ! empty( $v['honor_gpc'] );
 		$out['advanced']['cache_friendly']       = ! empty( $v['cache_friendly'] );
 		$out['advanced']['debug']                = ! empty( $v['debug'] );
+
+		// Anything saved through the settings screen is already at the
+		// current revision: the admin chose from the current layouts.
+		$out['_rev'] = self::OPTION_REV;
 
 		return $out;
 	}
@@ -749,10 +810,11 @@ class Anchor_Compliance_Settings {
 				<th scope="row"><label for="anchor_cmp_layout"><?php esc_html_e( 'Layout', 'anchor-schema' ); ?></label></th>
 				<td>
 					<select id="anchor_cmp_layout" name="<?php echo esc_attr( $opt ); ?>[appearance][layout]">
-						<?php foreach ( [ 'bar', 'floating', 'modal', 'corner' ] as $value ) : ?>
-							<option value="<?php echo esc_attr( $value ); ?>" <?php selected( $a['layout'], $value ); ?>><?php echo esc_html( ucfirst( $value ) ); ?></option>
+						<?php foreach ( self::LAYOUTS as $value ) : ?>
+							<option value="<?php echo esc_attr( $value ); ?>" <?php selected( $a['layout'], $value ); ?>><?php echo esc_html( 'tab' === $value ? __( 'Tab (compact strip, bottom centre)', 'anchor-schema' ) : ucfirst( $value ) ); ?></option>
 						<?php endforeach; ?>
 					</select>
+					<p class="description"><?php esc_html_e( 'Tab is a slim strip centred at the bottom that steps around other fixed buttons (accessibility, chat). It ignores the Position setting.', 'anchor-schema' ); ?></p>
 				</td>
 			</tr>
 			<tr>

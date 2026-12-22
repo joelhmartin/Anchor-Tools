@@ -21,7 +21,7 @@ class Anchor_Compliance_Module {
 	 * only the fallback when a file can't be stat'd — but bump it anyway when
 	 * assets change, so the fallback path still busts caches.
 	 */
-	const VERSION = '1.1.0';
+	const VERSION = '1.1.1';
 
 	/** @var self|null */
 	private static $instance = null;
@@ -81,6 +81,9 @@ class Anchor_Compliance_Module {
 		$this->load_includes();
 
 		self::$instance = $this;
+
+		// One-time stored-option upgrades (3.54.1: the `tab` default).
+		Anchor_Compliance_Settings::maybe_migrate();
 
 		$this->settings = new Anchor_Compliance_Settings();
 		$this->state    = new Anchor_Compliance_Consent_State();

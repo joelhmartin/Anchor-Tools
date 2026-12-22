@@ -19,9 +19,13 @@ class Anchor_Compliance_Settings {
 	/**
 	 * Revision of the STORED option's shape/defaults, kept at the top level
 	 * of the option under `_rev` (get() ignores it; sanitize() stamps it).
-	 * 2 = 3.54.1, the `tab` default (see maybe_migrate()).
+	 * 2 = 3.54.1, the `tab` default; 3 = 3.54.2, the footer-link re-open
+	 * control (see maybe_migrate()).
 	 */
-	const OPTION_REV = 2;
+	const OPTION_REV = 3;
+
+	/** Re-open control styles: an in-flow footer link, or the floating pill. */
+	const REOPEN_MODES = [ 'footer', 'floating' ];
 
 	public function __construct() {
 		add_filter( 'anchor_settings_tabs', [ $this, 'register_tab' ], 15 );
@@ -83,6 +87,7 @@ class Anchor_Compliance_Settings {
 				'radius'          => 8,
 				'dark_mode'       => 'light', // auto | light | dark
 				'logo_id'         => 0,
+				'reopen'          => 'footer',
 				'show_pill'       => true,
 				'pill_position'   => 'bottom-left',
 			],
@@ -95,6 +100,9 @@ class Anchor_Compliance_Settings {
 				'save_label'      => __( 'Save Preferences', 'anchor-schema' ),
 				'notice_body'     => __( 'We use cookies and similar technologies. You may opt out of the sale or sharing of your personal information.', 'anchor-schema' ),
 				'dns_label'       => __( 'Do Not Sell or Share My Personal Information', 'anchor-schema' ),
+				// Opt-out regions: the re-open button's label (3.54.2), the
+				// Cal. Code Regs. tit. 11 § 7015(b) alternative opt-out link.
+				'choices_label'   => __( 'Your Privacy Choices', 'anchor-schema' ),
 
 				// Read by the front-end runtime only (never server-rendered).
 				// They reach it through payload()['i18n'], which is this whole
@@ -207,12 +215,25 @@ class Anchor_Compliance_Settings {
 			return false;
 		}
 
-		if ( isset( $stored['appearance'] ) && is_array( $stored['appearance'] ) ) {
+		$rev = isset( $stored['_rev'] ) ? (int) $stored['_rev'] : 0;
+		if ( ! isset( $stored['appearance'] ) || ! is_array( $stored['appearance'] ) ) {
+			$stored['appearance'] = [];
+		}
+
+		// 2: the untouched old default (floating, bottom-left) becomes `tab`.
+		if ( $rev < 2 ) {
 			$layout   = $stored['appearance']['layout'] ?? 'floating';
 			$position = $stored['appearance']['position'] ?? 'bottom-left';
 			if ( 'floating' === $layout && 'bottom-left' === $position ) {
 				$stored['appearance']['layout'] = 'tab';
 			}
+		}
+
+		// 3: the re-open control becomes the footer link. Before 3.54.2 there
+		// was no choice to make (the floating pill was the only control), so
+		// only a site that has already picked one keeps it.
+		if ( $rev < 3 && ! in_array( $stored['appearance']['reopen'] ?? '', self::REOPEN_MODES, true ) ) {
+			$stored['appearance']['reopen'] = 'footer';
 		}
 
 		$stored['_rev'] = self::OPTION_REV;
@@ -292,6 +313,7 @@ class Anchor_Compliance_Settings {
 		$out['appearance']['radius']        = min( 40, max( 0, (int) ( $a['radius'] ?? 8 ) ) );
 		$out['appearance']['dark_mode']     = in_array( $a['dark_mode'] ?? '', [ 'auto', 'light', 'dark' ], true ) ? $a['dark_mode'] : 'light';
 		$out['appearance']['logo_id']       = max( 0, (int) ( $a['logo_id'] ?? 0 ) );
+		$out['appearance']['reopen']        = in_array( $a['reopen'] ?? '', self::REOPEN_MODES, true ) ? $a['reopen'] : 'footer';
 		$out['appearance']['show_pill']     = ! empty( $a['show_pill'] );
 		$out['appearance']['pill_position'] = in_array( $a['pill_position'] ?? '', [ 'bottom-left', 'bottom-right' ], true ) ? $a['pill_position'] : 'bottom-left';
 
@@ -311,6 +333,7 @@ class Anchor_Compliance_Settings {
 			'dns_confirmation',
 			'placeholder_text',
 			'placeholder_button',
+			'choices_label',
 		];
 		// D024: blank is a value. A field the admin deliberately emptied stays
 		// empty (renders nothing); only a key that never arrived at all — a
@@ -519,7 +542,7 @@ class Anchor_Compliance_Settings {
 		// built-in way back into the preference center — keep reminding until
 		// either the pill returns or the shortcode is placed. Never blocks
 		// saving.
-		if ( empty( $s['appearance']['show_pill'] ) ) {
+		if ( self::pill_warning_applies( $s['appearance'] ) ) {
 			echo $this->pill_disabled_warning(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- pre-escaped markup.
 		}
 
@@ -885,18 +908,26 @@ class Anchor_Compliance_Settings {
 				</td>
 			</tr>
 			<tr>
-				<th scope="row"><?php esc_html_e( 'Consent pill', 'anchor-schema' ); ?></th>
+				<th scope="row"><?php esc_html_e( 'Re-open control', 'anchor-schema' ); ?></th>
 				<td>
+					<p>
+						<select name="<?php echo esc_attr( $opt ); ?>[appearance][reopen]">
+							<option value="footer" <?php selected( $a['reopen'], 'footer' ); ?>><?php esc_html_e( 'Footer link (default)', 'anchor-schema' ); ?></option>
+							<option value="floating" <?php selected( $a['reopen'], 'floating' ); ?>><?php esc_html_e( 'Floating button', 'anchor-schema' ); ?></option>
+						</select>
+					</p>
+					<p class="description"><?php esc_html_e( 'After a choice, the footer link ("Cookie Settings", or "Your Privacy Choices" in opt-out regions) is added at the end of the site footer, or at the end of the page when there is no footer. It is left out when the page already has the [anchor_consent_link] or [anchor_do_not_sell] shortcode. The floating button sits in a bottom corner and can collide with chat and accessibility widgets.', 'anchor-schema' ); ?></p>
+					<p><?php esc_html_e( 'Floating button only:', 'anchor-schema' ); ?></p>
 					<label>
 						<input type="checkbox" name="<?php echo esc_attr( $opt ); ?>[appearance][show_pill]" value="1" <?php checked( $a['show_pill'] ); ?> />
-						<?php esc_html_e( 'Show a persistent re-open pill after the banner is dismissed', 'anchor-schema' ); ?>
+						<?php esc_html_e( 'Show it to visitors in strict regions (EU, UK) too', 'anchor-schema' ); ?>
 					</label>
 					<select name="<?php echo esc_attr( $opt ); ?>[appearance][pill_position]">
 						<?php foreach ( [ 'bottom-left', 'bottom-right' ] as $value ) : ?>
 							<option value="<?php echo esc_attr( $value ); ?>" <?php selected( $a['pill_position'], $value ); ?>><?php echo esc_html( ucwords( str_replace( '-', ' ', $value ) ) ); ?></option>
 						<?php endforeach; ?>
 					</select>
-					<?php if ( empty( $a['show_pill'] ) ) : ?>
+					<?php if ( self::pill_warning_applies( $a ) ) : ?>
 						<?php echo $this->pill_disabled_warning(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- pre-escaped markup. ?>
 					<?php endif; ?>
 				</td>
@@ -913,10 +944,18 @@ class Anchor_Compliance_Settings {
 	 *
 	 * @return string Pre-escaped markup.
 	 */
+	/**
+	 * Whether the F011 warning applies: only the floating control can be
+	 * switched off for strict regions (the footer link is always offered).
+	 */
+	public static function pill_warning_applies( $appearance ) {
+		return 'floating' === ( $appearance['reopen'] ?? 'footer' ) && empty( $appearance['show_pill'] );
+	}
+
 	private function pill_disabled_warning() {
 		return '<div class="notice notice-warning inline anchor-cmp-pill-warning"><p>' . sprintf(
 			/* translators: %s: the [anchor_consent_link] shortcode. */
-			esc_html__( 'The consent pill is disabled. Visitors who have already made a choice will have NO way to reopen the preference center unless you place the %s shortcode somewhere every visitor can reach (for example the footer or your privacy policy page). Saving is not blocked — but do not leave the site without one of the two.', 'anchor-schema' ),
+			esc_html__( 'The floating button is switched off for strict regions. Visitors in strict regions (EU, UK) who have already made a choice will have NO way to reopen the preference center unless you place the %s shortcode somewhere every visitor can reach (for example the footer or your privacy policy page). Saving is not blocked — but do not leave the site without one of the two. In opt-out regions (US) the "Your Privacy Choices" button still shows, because the opt-out link must be on every page.', 'anchor-schema' ),
 			'<code>[anchor_consent_link]</code>'
 		) . '</p></div>';
 	}

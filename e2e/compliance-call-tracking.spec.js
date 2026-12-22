@@ -149,7 +149,13 @@ test.describe('US visitor whose numbers a call-tracking script swaps', () => {
       sessionStorage.setItem('anchor_pv', '{}');
     });
 
-    await page.click('#anchor-cmp-banner [data-anchor-action="reject-all"]');
+    // 3.54.2: the opt-out banner has no opt-out link of its own; the
+    // sale/share opt-out is in the preference center behind Customize.
+    await expect(page.locator('#anchor-cmp-banner [data-anchor-action="reject-all"]')).toBeHidden();
+    await page.click('#anchor-cmp-banner [data-anchor-action="customize"]');
+    const optOut = page.locator('#anchor-cmp-prefs [data-anchor-action="reject-all"]');
+    await expect(optOut).toHaveText('Do Not Sell or Share My Personal Information');
+    await optOut.click();
     await expect.poll(() => shown(page), { timeout: 1000 })
       .toEqual({ text: `Call us: ${ORIGINAL}`, link: ORIGINAL, href: 'tel:+15551234567' });
 
@@ -190,7 +196,8 @@ test.describe('US visitor whose numbers a call-tracking script swaps', () => {
     const answered = page.waitForResponse((r) => POSTURE_ENDPOINT.test(r.url()));
     await page.goto(seed.compliance_page_url);
     await answered;
-    await page.click('#anchor-cmp-banner [data-anchor-action="reject-all"]');
+    await page.click('#anchor-cmp-banner [data-anchor-action="customize"]');
+    await page.click('#anchor-cmp-prefs [data-anchor-action="reject-all"]');
 
     let asked = 0;
     page.on('request', (r) => { if (POSTURE_ENDPOINT.test(r.url())) { asked++; } });

@@ -1091,6 +1091,52 @@ html.anchor-cmp-scroll-lock body {
 	text-decoration-thickness: 2px;
 }
 
+/* ---- Footer re-open link (appearance.reopen = footer, the default) ----
+ * In normal flow at the end of the site footer (or of <body>), never fixed,
+ * so no chat launcher or accessibility button can sit on it. Takes the
+ * footer's own text colour; full width in flex/grid footers too. */
+
+.anchor-cmp-reopen.anchor-cmp-reopen {
+	display: block;
+	box-sizing: border-box;
+	clear: both;
+	width: 100%;
+	flex: 0 0 100%;
+	grid-column: 1 / -1;
+	order: 9999;
+	margin: 0;
+	padding: .25em 1em;
+	text-align: center;
+	font-size: 13px;
+	line-height: 1.4;
+	color: inherit;
+}
+
+.anchor-cmp-reopen.anchor-cmp-reopen[hidden] {
+	display: none !important;
+}
+
+.anchor-cmp-reopen .anchor-cmp-link.anchor-cmp-link {
+	display: inline-flex;
+	align-items: center;
+	gap: .5em;
+	min-height: 44px;
+	padding: 0 .5em;
+	font-size: 13px;
+	text-decoration: none;
+}
+
+.anchor-cmp-reopen .anchor-cmp-link.anchor-cmp-link:hover,
+.anchor-cmp-reopen .anchor-cmp-link.anchor-cmp-link:focus-visible {
+	text-decoration: underline;
+	text-decoration-thickness: 1px;
+}
+
+.anchor-cmp-reopen .anchor-cmp-link.anchor-cmp-link:focus-visible {
+	outline: 2px solid currentColor;
+	outline-offset: 2px;
+}
+
 /* ---- Confirmation toast (do-not-sell / saved preferences) ----
  * The visible half of a confirmation whose audible half is the
  * #anchor-cmp-live ARIA region: frontend.js appends this to <body> (NOT to
@@ -2070,6 +2116,43 @@ html.anchor-cmp-scroll-lock body {
 #anchor-cmp .anchor-cmp-pill--bottom-right.anchor-cmp-pill--flipped {
 	left: 1.25em;
 	right: auto;
+}
+
+/* -- "Your Privacy Choices" (opt-out regions, 3.54.2) --------------------
+ * frontend.js (applyChoicesLabel) turns the icon-only re-open pill into a
+ * labelled button carrying the CPPA opt-out icon, the alternative opt-out
+ * link of Cal. Code Regs. tit. 11 § 7015. It has to read as a link to the
+ * opt-out, so it is labelled and conspicuous, but stays as quiet as the
+ * pill it replaces: same surface, hairline and shadow. */
+
+#anchor-cmp .anchor-cmp-pill.anchor-cmp-pill--choices {
+	width: auto;
+	gap: .5em;
+	padding: 0 1em 0 .75em;
+	font-size: .8125em;
+	font-weight: 500;
+	line-height: 1;
+	color: var(--acmp-ink);
+	white-space: nowrap;
+}
+
+#anchor-cmp .anchor-cmp-pill.anchor-cmp-pill--choices::before {
+	content: none;
+}
+
+#anchor-cmp .anchor-cmp-choices-icon,
+.anchor-cmp-link .anchor-cmp-choices-icon {
+	display: inline-block;
+	flex: none;
+	width: 30px;
+	height: 14px;
+	vertical-align: middle;
+}
+
+.anchor-cmp-link.anchor-cmp-link--choices {
+	display: inline-flex;
+	align-items: center;
+	gap: .4em;
 }
 
 /* ===========================================================================

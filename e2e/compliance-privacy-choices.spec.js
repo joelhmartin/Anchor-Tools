@@ -9,9 +9,12 @@ const { test, expect } = require('@playwright/test');
  *
  * Opt-out regions (US): the banner carries Customize + Accept All only; the
  * sale/share opt-out is in the preference center, in the statutory wording;
- * after a choice (or a dismissal) the re-open pill is the labelled "Your
- * Privacy Choices" button with the CPPA icon, on every page. Strict regions
- * keep Customize + Reject All + Accept All and the icon-only pill.
+ * after a choice (or a dismissal) the re-open control is the labelled "Your
+ * Privacy Choices" link with the CPPA icon, on every page: by default the
+ * footer link (compliance-reopen.spec.js covers where it goes), or the page's
+ * own [anchor_consent_link] when it has one, or the floating pill when a site
+ * opts into it. Strict regions keep Customize + Reject All + Accept All and
+ * the "Cookie Settings" wording.
  *
  * Posture as in compliance-banner.spec.js: America/Chicago relaxes the
  * shared strict page (wp-env sends no country header), Europe/Berlin keeps
@@ -47,11 +50,15 @@ function wpCli(args) {
 }
 
 const PILL = '.anchor-cmp-pill[data-anchor-action="open-preferences"]';
+const FOOTER_LINK = '#anchor-cmp-reopen [data-anchor-action="open-preferences"]';
+const PAGE_LINK = '.anchor-cmp-link[data-anchor-action="open-preferences"]:not([data-acmp-own])';
+const FLOATING = `option update ${OPTION} '{"_rev":3,"appearance":{"reopen":"floating"}}' --format=json`;
+const FLOATING_NO_PILL = `option update ${OPTION} '{"_rev":3,"appearance":{"reopen":"floating","show_pill":false}}' --format=json`;
 
-async function expectChoicesPill(page) {
-  const pill = page.locator(PILL);
+/** The § 7015 control: visible, labelled, with the 30x14 CPPA icon. */
+async function expectChoices(page, selector) {
+  const pill = page.locator(selector);
   await expect(pill).toBeVisible();
-  await expect(pill).toHaveClass(/anchor-cmp-pill--choices/);
   await expect(pill).toHaveText('Your Privacy Choices');
   await expect(pill).toHaveAccessibleName('Your Privacy Choices');
   const icon = pill.locator('svg.anchor-cmp-choices-icon');
@@ -95,21 +102,25 @@ for (const [name, opts] of [
       expect(cookie.cats).not.toContain('analytics');
       expect(cookie.cats).not.toContain('marketing');
 
-      // After the choice: the § 7015 link, and it reopens the panel.
-      await expectChoicesPill(page);
-      await page.click(PILL);
+      // After the choice: the page's own consent link is the § 7015 link
+      // (so no footer link is added beside it), and it reopens the panel.
+      await expectChoices(page, PAGE_LINK);
+      await expect(page.locator('#anchor-cmp-reopen')).toBeHidden();
+      await page.click(PAGE_LINK);
       await expect(page.locator('#anchor-cmp-prefs')).toBeVisible();
     });
 
-    test('the Your Privacy Choices pill is there on every later page', async ({ page }) => {
+    test('the Your Privacy Choices footer link is there on every later page', async ({ page }) => {
       await page.setViewportSize({ width: 1440, height: 900 });
-      await page.goto(seed.compliance_page_url);
+      await page.goto('/');
       await page.click('#anchor-cmp-banner [data-anchor-action="accept-all"]');
-      await expectChoicesPill(page);
+      await expectChoices(page, FOOTER_LINK);
 
-      await page.goto(seed.compliance_page_url);
+      await page.goto('/?p=1');
       await expect(page.locator('#anchor-cmp-banner')).toBeHidden();
-      await expectChoicesPill(page);
+      await expectChoices(page, FOOTER_LINK);
+      await page.click(FOOTER_LINK);
+      await expect(page.locator('#anchor-cmp-prefs')).toBeVisible();
     });
   });
 }
@@ -117,12 +128,12 @@ for (const [name, opts] of [
 test.describe('US visitor, shortcode link and dismissal', () => {
   test.use({ timezoneId: 'America/Chicago' });
 
-  test('[anchor_consent_link] becomes Your Privacy Choices; dismissing shows the pill', async ({ page, context }) => {
+  test('[anchor_consent_link] becomes Your Privacy Choices; dismissing leaves it as the way back', async ({ page, context }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(seed.compliance_page_url);
     await expect(page.locator('#anchor-cmp-banner')).toBeVisible();
 
-    const link = page.locator('.anchor-cmp-link[data-anchor-action="open-preferences"]');
+    const link = page.locator('.anchor-cmp-link[data-anchor-action="open-preferences"]:not([data-acmp-own])');
     await expect(link).toHaveText('Your Privacy Choices');
     await expect(link.locator('svg.anchor-cmp-choices-icon')).toHaveCount(1);
     // The Do Not Sell shortcode is untouched.
@@ -131,17 +142,32 @@ test.describe('US visitor, shortcode link and dismissal', () => {
 
     await page.keyboard.press('Escape');
     await expect(page.locator('#anchor-cmp-banner')).toBeHidden();
-    await expectChoicesPill(page);
+    await expectChoices(page, PAGE_LINK);
+    await expect(page.locator('#anchor-cmp-reopen')).toBeHidden();
     expect(await readConsentCookie(context)).toBeNull();
   });
 
-  test('with the pill switched off, opt-out visitors still get Your Privacy Choices', async ({ page }) => {
-    wpCli(`option update ${OPTION} '{"_rev":2,"appearance":{"show_pill":false}}' --format=json`);
+  test('floating button (opt-in) is the labelled Your Privacy Choices pill', async ({ page }) => {
+    wpCli(FLOATING);
     try {
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto(seed.compliance_page_url);
       await page.click('#anchor-cmp-banner [data-anchor-action="accept-all"]');
-      await expectChoicesPill(page);
+      await expectChoices(page, PILL);
+      await expect(page.locator(PILL)).toHaveClass(/anchor-cmp-pill--choices/);
+      await expect(page.locator('#anchor-cmp-reopen')).toHaveCount(0);
+    } finally {
+      wpCli(`option delete ${OPTION}`);
+    }
+  });
+
+  test('floating button switched off for strict regions: opt-out visitors still get it', async ({ page }) => {
+    wpCli(FLOATING_NO_PILL);
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(seed.compliance_page_url);
+      await page.click('#anchor-cmp-banner [data-anchor-action="accept-all"]');
+      await expectChoices(page, PILL);
     } finally {
       wpCli(`option delete ${OPTION}`);
     }
@@ -151,24 +177,46 @@ test.describe('US visitor, shortcode link and dismissal', () => {
 test.describe('EU visitor (strict)', () => {
   test.use({ timezoneId: 'Europe/Berlin' });
 
-  test('banner keeps Customize + Reject All + Accept All; the pill keeps its strict label', async ({ page }) => {
+  test('banner keeps Customize + Reject All + Accept All; the footer link keeps its strict label', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(seed.compliance_page_url);
+    await page.goto('/');
     const banner = page.locator('#anchor-cmp-banner');
     await expect(banner.locator('[data-anchor-action="customize"]')).toBeVisible();
     await expect(banner.locator('[data-anchor-action="reject-all"]')).toHaveText('Reject All');
     await expect(banner.locator('[data-anchor-action="accept-all"]')).toBeVisible();
 
     await banner.locator('[data-anchor-action="accept-all"]').click();
-    const pill = page.locator(PILL);
-    await expect(pill).toBeVisible();
-    await expect(pill).not.toHaveClass(/anchor-cmp-pill--choices/);
-    await expect(pill).toHaveAccessibleName('Cookie Settings');
-    await expect(page.locator('.anchor-cmp-link[data-anchor-action="open-preferences"]')).toHaveText('Cookie Preferences');
+    const link = page.locator(FOOTER_LINK);
+    await expect(link).toBeVisible();
+    await expect(link).toHaveText('Cookie Settings');
+    await expect(link).not.toHaveClass(/anchor-cmp-link--choices/);
+    await expect(link.locator('svg')).toHaveCount(0);
   });
 
-  test('with the pill switched off, strict visitors get no pill', async ({ page }) => {
-    wpCli(`option update ${OPTION} '{"_rev":2,"appearance":{"show_pill":false}}' --format=json`);
+  test('the page\'s own [anchor_consent_link] keeps its strict wording', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(seed.compliance_page_url);
+    await page.click('#anchor-cmp-banner [data-anchor-action="accept-all"]');
+    await expect(page.locator(PAGE_LINK)).toHaveText('Cookie Preferences');
+  });
+
+  test('floating button (opt-in) keeps the icon-only strict pill', async ({ page }) => {
+    wpCli(FLOATING);
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(seed.compliance_page_url);
+      await page.click('#anchor-cmp-banner [data-anchor-action="accept-all"]');
+      const pill = page.locator(PILL);
+      await expect(pill).toBeVisible();
+      await expect(pill).not.toHaveClass(/anchor-cmp-pill--choices/);
+      await expect(pill).toHaveAccessibleName('Cookie Settings');
+    } finally {
+      wpCli(`option delete ${OPTION}`);
+    }
+  });
+
+  test('floating button switched off for strict regions: strict visitors get no pill', async ({ page }) => {
+    wpCli(FLOATING_NO_PILL);
     try {
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto(seed.compliance_page_url);

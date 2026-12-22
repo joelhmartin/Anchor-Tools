@@ -31,7 +31,7 @@
 	var GAP = 12;            // px between our UI and a widget
 	var BAND = 200;          // only widgets within this many px of the bottom
 	var MIN_ROW = 360;       // narrowest the banner may be squeezed to sideways
-	var STEP_X = 36;         // sampling grid for elementsFromPoint
+	var STEP_X = 24;         // sampling grid for elementsFromPoint
 	var STEP_Y = 28;
 
 	var root = document.getElementById('anchor-cmp');
@@ -61,34 +61,32 @@
 		return r.width > 0 && r.height > 0;
 	}
 
+	/** The parent of a node, stepping out of a shadow root to its host. */
+	function parentOf(node) {
+		if (node.parentElement) { return node.parentElement; }
+		var rootNode = node.getRootNode ? node.getRootNode() : null;
+		return (rootNode && rootNode.host) ? rootNode.host : null;
+	}
+
 	/**
-	 * The fixed/sticky box a hit element belongs to, or null. Walks the
-	 * offsetParent chain (only positioned ancestors, so it is short; a fixed
-	 * element ends it). When the fixed element takes no pointer events (a
-	 * transparent wrapper around a small button) the positioned descendant
-	 * on the hit path is used instead, so the wrapper's empty area is not
-	 * avoided. Results are cached per element for one measuring pass.
+	 * The fixed/sticky element a hit element belongs to, or null. Walks the
+	 * parent chain, out through shadow roots. Results are cached per element
+	 * for one measuring pass, so every ancestor is styled at most once.
 	 */
 	function widgetFor(el, cache) {
-		var below = el;
 		var node = el;
 		var path = [];
 		var found = null;
-		while (node && node.nodeType === 1) {
+		while (node && node.nodeType === 1 && node !== document.body && node !== document.documentElement) {
 			var at = cache.els.indexOf(node);
 			if (at !== -1) { found = cache.vals[at]; break; }
 			path.push(node);
 			var cs = window.getComputedStyle(node);
 			if (cs.position === 'fixed' || cs.position === 'sticky') {
-				if (cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) {
-					found = null;
-				} else {
-					found = (cs.pointerEvents === 'none') ? below : node;
-				}
+				found = (cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) ? null : node;
 				break;
 			}
-			below = node;
-			node = node.offsetParent;
+			node = parentOf(node);
 		}
 		for (var i = 0; i < path.length; i++) {
 			cache.els.push(path[i]);
@@ -97,30 +95,94 @@
 		return found;
 	}
 
-	/** Rects of the other fixed widgets in the bottom band of the viewport. */
+	function huge(r, vp) {
+		return r.height > vp.h * 0.5 || (r.width > vp.w * 0.95 && r.height > vp.h * 0.3);
+	}
+
+	/** Every element under `el`, including open shadow roots below it. */
+	function descendants(el, out, depth) {
+		var list = el.querySelectorAll ? el.querySelectorAll('*') : [];
+		for (var i = 0; i < list.length; i++) {
+			out.push(list[i]);
+			if (list[i].shadowRoot && depth < 4) { descendants(list[i].shadowRoot, out, depth + 1); }
+		}
+		if (el.shadowRoot && depth < 4) { descendants(el.shadowRoot, out, depth + 1); }
+		return out;
+	}
+
+	/**
+	 * What a fixed widget actually covers. Its own box when it has one and
+	 * takes clicks; otherwise (a 0x0 wrapper around an absolutely placed
+	 * button, as DearDoc does, or a transparent click-through overlay) the
+	 * union of its visible descendants — open shadow roots and iframes
+	 * included — leaving out anything panel-sized (an open chat window).
+	 */
+	function footprint(w, vp) {
+		var r = w.getBoundingClientRect();
+		var cs = window.getComputedStyle(w);
+		if (r.width > 0 && r.height > 0 && cs.pointerEvents !== 'none') {
+			return r;
+		}
+		var u = null;
+		var all = descendants(w, [], 0);
+		for (var i = 0; i < all.length; i++) {
+			var d = all[i].getBoundingClientRect();
+			if (d.width < 2 || d.height < 2 || huge(d, vp)) { continue; }
+			var ds = window.getComputedStyle(all[i]);
+			if (ds.visibility === 'hidden' || ds.display === 'none' || parseFloat(ds.opacity) === 0) { continue; }
+			u = u ? {
+				left: Math.min(u.left, d.left), top: Math.min(u.top, d.top),
+				right: Math.max(u.right, d.right), bottom: Math.max(u.bottom, d.bottom)
+			} : { left: d.left, top: d.top, right: d.right, bottom: d.bottom };
+		}
+		if (!u) { return null; }
+		u.width = u.right - u.left;
+		u.height = u.bottom - u.top;
+		return u;
+	}
+
+	/**
+	 * The first other widget in a hit stack. A shadow host (DearDoc mounts
+	 * its launcher in one) only ever appears as itself in the document's
+	 * stack, so its open shadow root is asked for the same point too.
+	 */
+	function widgetInStack(stack, x, y, cache, depth) {
+		for (var i = 0; i < stack.length; i++) {
+			var el = stack[i];
+			if (isOurs(el)) { continue; }
+			if (el.shadowRoot && el.shadowRoot.elementsFromPoint && depth < 4) {
+				var inner = [];
+				var hits = el.shadowRoot.elementsFromPoint(x, y);
+				for (var j = 0; j < hits.length; j++) {
+					if (hits[j] !== el && el.shadowRoot.contains(hits[j])) { inner.push(hits[j]); }
+				}
+				var deep = widgetInStack(inner, x, y, cache, depth + 1);
+				if (deep) { return deep; }
+			}
+			var w = widgetFor(el, cache);
+			if (w && !isOurs(w)) { return w; }
+		}
+		return null;
+	}
+
+	/** Footprints of the other fixed widgets in the bottom band. */
 	function bottomWidgets() {
 		var vp = viewport();
 		var cache = { els: [], vals: [] };
 		var seen = [];
 		var rects = [];
-		var x, y, i, stack, w, r;
+		var x, y, w, r;
 
 		for (y = vp.h - 4; y > vp.h - BAND; y -= STEP_Y) {
 			for (x = 4; x < vp.w; x += STEP_X) {
-				stack = document.elementsFromPoint(x, y);
-				for (i = 0; i < stack.length; i++) {
-					if (isOurs(stack[i])) { continue; }
-					w = widgetFor(stack[i], cache);
-					if (!w || isOurs(w)) { continue; }
-					if (seen.indexOf(w) !== -1) { break; }
-					seen.push(w);
-					r = w.getBoundingClientRect();
-					// Not furniture: an open chat panel or anything that reaches
-					// into the top half (headers, navs, side drawers).
-					if (r.height > vp.h * 0.5 || r.top < vp.h * 0.5 || r.bottom < vp.h - BAND) { break; }
-					rects.push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width });
-					break;
-				}
+				w = widgetInStack(document.elementsFromPoint(x, y), x, y, cache, 0);
+				if (!w || seen.indexOf(w) !== -1) { continue; }
+				seen.push(w);
+				r = footprint(w, vp);
+				// Not furniture: an open chat panel, or anything reaching
+				// into the top half (headers, navs, side drawers).
+				if (!r || huge(r, vp) || r.top < vp.h * 0.5 || r.bottom < vp.h - BAND) { continue; }
+				rects.push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width });
 			}
 		}
 		return rects;
@@ -221,11 +283,19 @@
 		if (!anyHit(home, widgets)) { return; }
 
 		pill.classList.add('anchor-cmp-pill--flipped');
-		if (!anyHit(pill.getBoundingClientRect(), widgets)) { return; }
+		var other = pill.getBoundingClientRect();
+		if (!anyHit(other, widgets)) { return; }
 
-		// Both corners taken: stay home, above the widget there.
-		pill.classList.remove('anchor-cmp-pill--flipped');
-		setVar(pill, '--acmp-pill-lift', liftOver(home, widgets, vp.h));
+		// Both corners taken: lift above the widget in whichever corner
+		// needs the smaller lift (the less crowded one).
+		var liftHome = liftOver(home, widgets, vp.h);
+		var liftOther = liftOver(other, widgets, vp.h);
+		if (liftHome <= liftOther) {
+			pill.classList.remove('anchor-cmp-pill--flipped');
+			setVar(pill, '--acmp-pill-lift', liftHome);
+		} else {
+			setVar(pill, '--acmp-pill-lift', liftOther);
+		}
 	}
 
 	var busy = false;

@@ -234,7 +234,7 @@ class Test_Compliance_Banner extends WP_UnitTestCase {
 
 	public function test_render_pill_carries_position_modifier_class() {
 		update_option( Anchor_Compliance_Module::OPTION_KEY, [
-			'appearance' => [ 'show_pill' => true, 'pill_position' => 'bottom-left' ],
+			'appearance' => [ 'reopen' => 'floating', 'show_pill' => true, 'pill_position' => 'bottom-left' ],
 		], false );
 		ob_start();
 		$this->banner()->render();
@@ -243,7 +243,7 @@ class Test_Compliance_Banner extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'anchor-cmp-pill--bottom-right', $html );
 
 		update_option( Anchor_Compliance_Module::OPTION_KEY, [
-			'appearance' => [ 'show_pill' => true, 'pill_position' => 'bottom-right' ],
+			'appearance' => [ 'reopen' => 'floating', 'show_pill' => true, 'pill_position' => 'bottom-right' ],
 		], false );
 		ob_start();
 		$this->banner()->render();
@@ -544,13 +544,14 @@ class Test_Compliance_Banner extends WP_UnitTestCase {
 	}
 
 	/**
-	 * [F017, revised 3.54.2] show_pill=false suppresses the strict-region
-	 * pill. The button is still printed, hidden and marked optout-only, so
-	 * the runtime can show it as "Your Privacy Choices" in opt-out regions
-	 * (the § 7015 opt-out link must be on every page there).
+	 * [F017, revised 3.54.2] With the floating re-open control, show_pill=false
+	 * suppresses the strict-region pill. The button is still printed, hidden
+	 * and marked optout-only, so the runtime can show it as "Your Privacy
+	 * Choices" in opt-out regions (the § 7015 opt-out link must be on every
+	 * page there).
 	 */
 	public function test_render_marks_pill_optout_only_when_show_pill_disabled() {
-		update_option( Anchor_Compliance_Module::OPTION_KEY, [ 'appearance' => [ 'show_pill' => false ] ], false );
+		update_option( Anchor_Compliance_Module::OPTION_KEY, [ 'appearance' => [ 'reopen' => 'floating', 'show_pill' => false ] ], false );
 		ob_start();
 		$this->banner()->render();
 		$html = ob_get_clean();
@@ -558,6 +559,7 @@ class Test_Compliance_Banner extends WP_UnitTestCase {
 	}
 
 	public function test_render_pill_is_not_optout_only_by_default() {
+		update_option( Anchor_Compliance_Module::OPTION_KEY, [ 'appearance' => [ 'reopen' => 'floating' ] ], false );
 		ob_start();
 		$this->banner()->render();
 		$html = ob_get_clean();

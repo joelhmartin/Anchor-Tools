@@ -1,11 +1,13 @@
 // @ts-check
 const fs = require('fs');
 const path = require('path');
+const { execSync } = require('child_process');
 const { test, expect } = require('@playwright/test');
 
 /**
  * Anchor Compliance — the `tab` layout (3.54.1 default) and the placement
- * script that keeps the banner and the re-open pill off other fixed widgets.
+ * script that keeps the banner (and the opt-in floating re-open pill) off
+ * other fixed widgets.
  *
  * FIXTURE: the "CMP E2E Consent" page from bin/e2e-seed.sh (see
  * compliance-banner.spec.js). The seed stores no compliance option, so the
@@ -51,6 +53,10 @@ const WIDGETS = `
     });
   }
 `;
+
+function wpCli(args) {
+  return execSync(`npx wp-env run cli wp ${args}`, { cwd: path.join(__dirname, '..'), stdio: 'pipe' }).toString();
+}
 
 function decodeConsentValue(value) {
   const b64 = value.replace(/-/g, '+').replace(/_/g, '/');
@@ -204,8 +210,9 @@ test.describe('tab layout, US visitor (opt-out notice)', () => {
     expect(cookie).not.toBeNull();
     expect(cookie.cats).not.toContain('marketing');
 
-    // Accept from the pill's preference center grants everything.
-    await page.click('.anchor-cmp-pill[data-anchor-action="open-preferences"]');
+    // Accept from the re-opened preference center grants everything (the
+    // fixture's own consent link is the re-open control on this page).
+    await page.click('.anchor-cmp-link[data-anchor-action="open-preferences"]:not([data-acmp-own])');
     await page.click('#anchor-cmp-prefs [data-anchor-action="accept-all"]');
     await expect(page.locator('#anchor-cmp-prefs')).toBeHidden();
     cookie = await readConsentCookie(context);
@@ -243,8 +250,10 @@ test.describe('tab layout, EU visitor (strict)', () => {
   });
 });
 
-test.describe('re-open pill', () => {
+test.describe('re-open floating button (opt-in)', () => {
   test.use({ timezoneId: 'America/Chicago' });
+  test.beforeAll(() => wpCli(`option update anchor_compliance_options '{"_rev":3,"appearance":{"reopen":"floating"}}' --format=json`));
+  test.afterAll(() => wpCli('option delete anchor_compliance_options'));
 
   test('moves to the other corner when the accessibility button holds its own', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });

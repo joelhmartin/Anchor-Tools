@@ -704,7 +704,7 @@ class Anchor_Compliance_Banner {
 
 		echo '</div>'; // #anchor-cmp-prefs
 
-		// ── Floating re-entry pill ────────────────────────────────────
+		// ── Floating re-entry pill (appearance.reopen = floating) ─────
 		// Strict regions: the icon-only "Cookie Settings" button, only when
 		// appearance.show_pill is on (F017). Opt-out regions (3.54.2): the
 		// runtime turns it into the labelled "Your Privacy Choices" button
@@ -715,18 +715,43 @@ class Anchor_Compliance_Banner {
 		// and the runtime shows it in opt-out posture only. The posture is
 		// decided in the browser on a cached page, so the server cannot
 		// leave it out by region.
-		$pill_optout_only = empty( $appearance['show_pill'] );
-		printf(
-			'<button type="button" class="anchor-cmp-pill anchor-cmp-pill--%2$s" data-anchor-action="open-preferences" aria-label="%1$s"%3$s hidden><span class="anchor-cmp-sr-only">%1$s</span></button>',
-			esc_attr__( 'Cookie Settings', 'anchor-schema' ),
-			esc_attr( $appearance['pill_position'] ),
-			$pill_optout_only ? ' data-acmp-optout-only="1"' : ''
-		);
+		if ( 'floating' === $appearance['reopen'] ) {
+			$pill_optout_only = empty( $appearance['show_pill'] );
+			printf(
+				'<button type="button" class="anchor-cmp-pill anchor-cmp-pill--%2$s" data-anchor-action="open-preferences" aria-label="%1$s"%3$s hidden><span class="anchor-cmp-sr-only">%1$s</span></button>',
+				esc_attr__( 'Cookie Settings', 'anchor-schema' ),
+				esc_attr( $appearance['pill_position'] ),
+				$pill_optout_only ? ' data-acmp-optout-only="1"' : ''
+			);
+		}
 
 		// Announcements for the JS runtime (e.g. "Preferences saved").
 		echo '<div id="anchor-cmp-live" class="anchor-cmp-sr-only" aria-live="polite" aria-atomic="true"></div>';
 
 		echo '</div>'; // #anchor-cmp
+
+		if ( 'floating' !== $appearance['reopen'] ) {
+			echo $this->reopen_link(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- pre-escaped markup.
+		}
+	}
+
+	/**
+	 * The default re-open control (3.54.2): an in-flow link, never fixed, so
+	 * it cannot land under a chat launcher or accessibility button. Printed
+	 * hidden OUTSIDE #anchor-cmp (the runtime hides that root once a choice
+	 * exists); frontend.js moves it to the end of the site footer (or the end
+	 * of <body>) and reveals it after the banner closes, unless the page
+	 * already carries an [anchor_consent_link] / [anchor_do_not_sell]. It
+	 * keeps data-acmp-choices, so in opt-out regions applyChoicesLabel()
+	 * turns it into "Your Privacy Choices" with the CPPA icon.
+	 *
+	 * @return string Pre-escaped markup.
+	 */
+	private function reopen_link() {
+		return sprintf(
+			'<div id="anchor-cmp-reopen" class="anchor-cmp-reopen" hidden><button type="button" class="anchor-cmp-link anchor-cmp-reopen__link" data-anchor-action="open-preferences" data-acmp-choices="1" data-acmp-own="1">%s</button></div>',
+			esc_html__( 'Cookie Settings', 'anchor-schema' )
+		);
 	}
 
 	/**

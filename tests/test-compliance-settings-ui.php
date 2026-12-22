@@ -131,7 +131,7 @@ class Test_Compliance_Settings_UI extends WP_UnitTestCase {
 	/* ─── F011: pill off ⇒ persistent shortcode reminder ─── */
 
 	public function test_warns_when_the_pill_is_disabled() {
-		update_option( Anchor_Compliance_Module::OPTION_KEY, [ 'appearance' => [ 'show_pill' => false ] ], false );
+		update_option( Anchor_Compliance_Module::OPTION_KEY, [ 'appearance' => [ 'reopen' => 'floating', 'show_pill' => false ] ], false );
 		$html = $this->render();
 		$this->assertStringContainsString( 'anchor-cmp-pill-warning', $html );
 		$this->assertStringContainsString( '[anchor_consent_link]', $html, 'The warning must name the re-entry shortcode.' );

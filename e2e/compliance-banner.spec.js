@@ -66,6 +66,9 @@ async function readConsentCookie(context) {
   return hit ? decodeConsentValue(hit.value) : null;
 }
 
+/** Any re-open control currently revealed (footer link or floating pill). */
+const SHOWN_REOPEN = '#anchor-cmp-reopen:not([hidden]), .anchor-cmp-pill:not([hidden])';
+
 test.describe('consent banner (strict posture)', () => {
   // Keep the client relax tier from relaxing strict -> optout (see header).
   test.use({ timezoneId: 'Europe/Berlin' });
@@ -150,7 +153,7 @@ test.describe('consent banner (strict posture)', () => {
     expect(granted.marketing).toBe(false);
   });
 
-  test('preference center opens, a category toggle round-trips, and the pill reopens it', async ({ page, context }) => {
+  test('preference center opens, a category toggle round-trips, and the consent link reopens it', async ({ page, context }) => {
     await page.goto(seed.compliance_page_url);
     await expect(page.locator('#anchor-cmp-banner')).toBeVisible();
 
@@ -174,12 +177,14 @@ test.describe('consent banner (strict posture)', () => {
     expect(cookie.cats).toContain('analytics');
     expect(cookie.cats).not.toContain('marketing');
 
-    // Round trip: fresh load, reopen via the floating pill.
+    // Round trip: fresh load, reopen via the page's [anchor_consent_link]
+    // (the fixture carries one, so no footer link is added beside it).
     await page.goto(seed.compliance_page_url);
     await expect(page.locator('#anchor-cmp-banner')).toBeHidden();
-    const pill = page.locator('.anchor-cmp-pill[data-anchor-action="open-preferences"]');
-    await expect(pill).toBeVisible();
-    await pill.click();
+    await expect(page.locator('#anchor-cmp-reopen')).toBeHidden();
+    const link = page.locator('.anchor-cmp-link[data-anchor-action="open-preferences"]:not([data-acmp-own])');
+    await expect(link).toBeVisible();
+    await link.click();
     await expect(prefs).toBeVisible();
     await expect(prefs.locator('[data-anchor-category="analytics"]')).toBeChecked();
     await expect(prefs.locator('[data-anchor-category="marketing"]')).not.toBeChecked();
@@ -212,7 +217,7 @@ test.describe('consent banner (strict posture)', () => {
 
     // The pill is a re-entry point for a DECIDED visitor; it must not exist
     // as a state for someone who has chosen nothing.
-    await expect(page.locator('.anchor-cmp-pill[data-anchor-action="open-preferences"]')).toBeHidden();
+    await expect(page.locator(SHOWN_REOPEN)).toHaveCount(0);
 
     // The strict modal gate (scrim + scroll lock, F008) survives the cancel.
     await expect(page.locator('#anchor-cmp')).toHaveClass(/anchor-cmp--gate/);
@@ -227,7 +232,7 @@ test.describe('consent banner (strict posture)', () => {
     await expect(prefs).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.locator('#anchor-cmp-banner')).toBeVisible();
-    await expect(page.locator('.anchor-cmp-pill[data-anchor-action="open-preferences"]')).toBeHidden();
+    await expect(page.locator(SHOWN_REOPEN)).toHaveCount(0);
     await expect(page.locator('#anchor-cmp')).toHaveClass(/anchor-cmp--gate/);
     expect(await readConsentCookie(context)).toBeNull();
   });
@@ -276,7 +281,7 @@ test.describe('consent banner (strict posture)', () => {
     // visitor who already decided.
     await page.locator('#anchor-cmp-banner [data-anchor-action="reject-all"]').click();
     await expect(page.locator('#anchor-cmp-banner')).toBeHidden();
-    const link = page.locator('.anchor-cmp-link[data-anchor-action="open-preferences"]');
+    const link = page.locator('.anchor-cmp-link[data-anchor-action="open-preferences"]:not([data-acmp-own])');
     await expect(link).toBeVisible();
     await link.click();
     await expect(page.locator('#anchor-cmp-prefs')).toBeVisible();
@@ -320,7 +325,7 @@ test.describe('consent banner (client-relaxed opt-out posture)', () => {
     // in for, and no cookie may be written.
     await expect(banner).toBeVisible();
     await expect(prefs).toBeHidden();
-    await expect(page.locator('.anchor-cmp-pill[data-anchor-action="open-preferences"]')).toBeHidden();
+    await expect(page.locator(SHOWN_REOPEN)).toHaveCount(0);
     expect(await readConsentCookie(context)).toBeNull();
 
     // ESC inside the reopened prefs panel is the same cancel-to-banner.
@@ -328,15 +333,17 @@ test.describe('consent banner (client-relaxed opt-out posture)', () => {
     await expect(prefs).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(banner).toBeVisible();
-    await expect(page.locator('.anchor-cmp-pill[data-anchor-action="open-preferences"]')).toBeHidden();
+    await expect(page.locator(SHOWN_REOPEN)).toHaveCount(0);
     expect(await readConsentCookie(context)).toBeNull();
 
     // The NOTICE itself stays dismissible without a choice — via Escape with
     // no dialog open (the deliberate ESC-never-grants design). That dismissal
-    // shows the re-entry pill for this pageview and still writes no cookie.
+    // leaves the page's own consent link as the way back (so no footer link
+    // is added beside it) and still writes no cookie.
     await page.keyboard.press('Escape');
     await expect(banner).toBeHidden();
-    await expect(page.locator('.anchor-cmp-pill[data-anchor-action="open-preferences"]')).toBeVisible();
+    await expect(page.locator('#anchor-cmp-reopen')).toBeHidden();
+    await expect(page.locator('.anchor-cmp-link[data-anchor-action="open-preferences"]:not([data-acmp-own])')).toBeVisible();
     expect(await readConsentCookie(context)).toBeNull();
   });
 

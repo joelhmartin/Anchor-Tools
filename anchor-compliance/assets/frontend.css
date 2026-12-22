@@ -1091,6 +1091,52 @@ html.anchor-cmp-scroll-lock body {
 	text-decoration-thickness: 2px;
 }
 
+/* ---- Footer re-open link (appearance.reopen = footer, the default) ----
+ * In normal flow at the end of the site footer (or of <body>), never fixed,
+ * so no chat launcher or accessibility button can sit on it. Takes the
+ * footer's own text colour; full width in flex/grid footers too. */
+
+.anchor-cmp-reopen.anchor-cmp-reopen {
+	display: block;
+	box-sizing: border-box;
+	clear: both;
+	width: 100%;
+	flex: 0 0 100%;
+	grid-column: 1 / -1;
+	order: 9999;
+	margin: 0;
+	padding: .25em 1em;
+	text-align: center;
+	font-size: 13px;
+	line-height: 1.4;
+	color: inherit;
+}
+
+.anchor-cmp-reopen.anchor-cmp-reopen[hidden] {
+	display: none !important;
+}
+
+.anchor-cmp-reopen .anchor-cmp-link.anchor-cmp-link {
+	display: inline-flex;
+	align-items: center;
+	gap: .5em;
+	min-height: 44px;
+	padding: 0 .5em;
+	font-size: 13px;
+	text-decoration: none;
+}
+
+.anchor-cmp-reopen .anchor-cmp-link.anchor-cmp-link:hover,
+.anchor-cmp-reopen .anchor-cmp-link.anchor-cmp-link:focus-visible {
+	text-decoration: underline;
+	text-decoration-thickness: 1px;
+}
+
+.anchor-cmp-reopen .anchor-cmp-link.anchor-cmp-link:focus-visible {
+	outline: 2px solid currentColor;
+	outline-offset: 2px;
+}
+
 /* ---- Confirmation toast (do-not-sell / saved preferences) ----
  * The visible half of a confirmation whose audible half is the
  * #anchor-cmp-live ARIA region: frontend.js appends this to <body> (NOT to

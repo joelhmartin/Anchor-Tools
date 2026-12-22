@@ -1187,6 +1187,7 @@
 	var banner = null;
 	var prefs = null;
 	var pill = null;
+	var reopen = null;       // the in-flow footer link wrapper (default re-open control)
 	var live = null;
 	var pillInsideRoot = false;
 
@@ -1229,6 +1230,7 @@
 		prefs = document.getElementById('anchor-cmp-prefs');
 		live = document.getElementById('anchor-cmp-live');
 		pill = qs('.anchor-cmp-pill');
+		reopen = document.getElementById('anchor-cmp-reopen');
 		pillInsideRoot = !!(pill && root && root.contains && root.contains(pill));
 	}
 
@@ -1351,6 +1353,7 @@
 		applyChoicesLabel();
 		var showPill = pillWanted();
 		if (pill) { setHidden(pill, !showPill); }
+		showReopenLink();
 
 		var keepRoot = !!(showPill && pillInsideRoot);
 		setHidden(root, !keepRoot);
@@ -2367,6 +2370,68 @@
 				link.innerHTML = choicesLabelHtml();
 			}
 		});
+	}
+
+	/**
+	 * Where the footer link goes: the end of the site's last footer, tried
+	 * from the most specific theme hooks to a plain <footer> that is not part
+	 * of an article, card or form. Null means "end of <body>".
+	 */
+	var FOOTER_SELECTORS = ['footer.site-footer', '#colophon', 'footer[role="contentinfo"]',
+		'#main-footer', '.et-l--footer', '.elementor-location-footer'];
+
+	function siteFooter() {
+		var i, list;
+		for (i = 0; i < FOOTER_SELECTORS.length; i++) {
+			list = qsa(FOOTER_SELECTORS[i]);
+			if (list.length) { return list[list.length - 1]; }
+		}
+		list = qsa('footer');
+		for (i = list.length - 1; i >= 0; i--) {
+			if (!closest(list[i], 'article, aside, main, nav, form, dialog, blockquote, figure') &&
+				!(root && root.contains(list[i]))) {
+				return list[i];
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Does the page already carry our shortcode output ([anchor_consent_link]
+	 * or [anchor_do_not_sell]) outside the banner? Then that is the re-open
+	 * control and no second link is added.
+	 */
+	function pageHasOwnLink() {
+		var links = qsa('.anchor-cmp-link[data-anchor-action="open-preferences"], .anchor-cmp-link[data-anchor-action="do-not-sell"]');
+		for (var i = 0; i < links.length; i++) {
+			if ('1' === links[i].getAttribute('data-acmp-own')) { continue; }
+			if (root && root.contains(links[i])) { continue; }
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * The default re-open control: an in-flow link at the end of the site
+	 * footer, so no chat launcher or accessibility button can cover it.
+	 * Moved into place on first use (the server prints it hidden at the end
+	 * of the page, which keeps cached pages identical for every visitor).
+	 */
+	function showReopenLink() {
+		if (!reopen) { return; }
+		if (pageHasOwnLink()) {
+			setHidden(reopen, true);
+			return;
+		}
+		if (!reopen.getAttribute('data-acmp-placed')) {
+			var footer = siteFooter();
+			var host = footer || document.body;
+			if (host && reopen.parentNode !== host) {
+				host.appendChild(reopen);
+			}
+			reopen.setAttribute('data-acmp-placed', footer ? 'footer' : 'body');
+		}
+		setHidden(reopen, false);
 	}
 
 	/**

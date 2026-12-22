@@ -103,7 +103,7 @@ four categories map onto Google's seven signals:
 | `ad_user_data` | Marketing |
 | `ad_personalization` | Marketing |
 
-Also sets `wait_for_update` (configurable, default 500ms), `url_passthrough`, and
+Also sets `wait_for_update` (configurable, default 1000ms since 3.54.0, was 500ms), `url_passthrough`, and
 `ads_data_redaction`. On a consent choice the runtime fires `gtag('consent', 'update', …)`.
 
 ### 2. Anchor Code Snippets bridge

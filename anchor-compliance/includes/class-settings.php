@@ -112,7 +112,11 @@ class Anchor_Compliance_Settings {
 			'advanced' => [
 				'buffer_enabled'       => true,
 				'consent_mode_enabled' => true,
-				'wait_for_update'      => 500,
+				// 1000 rather than Google's usual 500: on a cache-friendly page
+				// the granted update for an opt-out visitor waits for the
+				// posture round trip (250-600 ms uncached on Kinsta), and tags
+				// read consent only once this window ends.
+				'wait_for_update'      => 1000,
 				'honor_gpc'            => true,
 				// Undecided visitors get one strict page for everyone, so the
 				// host page cache can keep it; the runtime relaxes it per
@@ -317,7 +321,7 @@ class Anchor_Compliance_Settings {
 		$v = isset( $input['advanced'] ) ? (array) $input['advanced'] : [];
 		$out['advanced']['buffer_enabled']       = ! empty( $v['buffer_enabled'] );
 		$out['advanced']['consent_mode_enabled'] = ! empty( $v['consent_mode_enabled'] );
-		$out['advanced']['wait_for_update']      = min( 5000, max( 0, (int) ( $v['wait_for_update'] ?? 500 ) ) );
+		$out['advanced']['wait_for_update']      = min( 5000, max( 0, (int) ( $v['wait_for_update'] ?? 1000 ) ) );
 		$out['advanced']['honor_gpc']            = ! empty( $v['honor_gpc'] );
 		$out['advanced']['cache_friendly']       = ! empty( $v['cache_friendly'] );
 		$out['advanced']['debug']                = ! empty( $v['debug'] );

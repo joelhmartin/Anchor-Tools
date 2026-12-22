@@ -86,6 +86,22 @@ class Anchor_Compliance_Rest {
 						return in_array( $v, Anchor_Compliance_Consent_Log::VALID_METHODS, true );
 					},
 				],
+				'posture' => [
+					'required'          => false,
+					'type'              => 'string',
+					// The posture the page actually SHOWED the visitor when
+					// they chose: 'strict', or 'optout' once the runtime
+					// relaxed it. On a cache-friendly page the server cannot
+					// know this from the request (the HTML is the shared
+					// strict page and the relax happens in the browser), so
+					// the client reports it. Only the two values are stored;
+					// a forged value only mislabels the forger's own row.
+					// Absent (an older cached runtime) falls back to the geo
+					// posture, which is what those pages were rendered with.
+					'validate_callback' => static function ( $v ) {
+						return in_array( $v, [ 'strict', 'optout' ], true );
+					},
+				],
 				'policy_version' => [
 					'required'          => false,
 					'type'              => 'integer',
@@ -175,8 +191,13 @@ class Anchor_Compliance_Rest {
 		set_transient( $dedupe_key, 1, self::DEDUPE_WINDOW );
 
 		/*
-		 * Full geo ladder, same as the page render: the audit row must record
-		 * the region/posture the visitor was actually SERVED, and a
+		 * Two separate facts go in the row. `region` is where the geo ladder
+		 * puts the visitor (raw country, '' when unknown). `posture` is the
+		 * experience the visitor actually SAW, as the runtime reports it (see
+		 * the `posture` arg); only without that report does it fall back to
+		 * the geo posture.
+		 *
+		 * Full geo ladder for the region, same as the page render: a
 		 * header-only resolution here contradicted the page whenever tier 2
 		 * decided the served experience. The original reason for skipping the
 		 * remote tier — an attacker rotating spoofed proxy headers to mint
@@ -184,17 +205,20 @@ class Anchor_Compliance_Rest {
 		 * client-IP headers only drive the tier-2 lookup under a declared
 		 * trusted proxy (otherwise REMOTE_ADDR, which a POSTing attacker
 		 * cannot rotate), and results are cached per /24 block. Called before
-		 * posture() on purpose: country() memoizes its result, so the
-		 * subsequent posture() reuses this same resolution instead of
-		 * re-running the ladder.
+		 * posture() on purpose: country() memoizes its result, so a fallback
+		 * posture() reuses this same resolution instead of re-running the
+		 * ladder.
 		 */
 		$region = (string) $this->geo->country();
+
+		$shown   = $request->get_param( 'posture' );
+		$posture = in_array( $shown, [ 'strict', 'optout' ], true ) ? $shown : $this->geo->posture();
 
 		$record = [
 			'consent_id' => $consent_id,
 			'categories' => $categories,
 			'region'     => $region,
-			'posture'    => $this->geo->posture(),
+			'posture'    => $posture,
 			'method'     => $method,
 		];
 		if ( null !== $request->get_param( 'policy_version' ) ) {

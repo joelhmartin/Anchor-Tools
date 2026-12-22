@@ -19,7 +19,12 @@
  *      request(), remember() } for assets/frontend.js, which applies the actual relax
  *      (unblocks scripts, swaps the copy) and is the authority.
  *
- * A strict or unknown answer changes nothing here. ES5, no dependencies.
+ * A strict or unknown answer changes nothing here.
+ *
+ * Deliberately NOT the repo's jQuery IIFE pattern: this runs inline in
+ * <head> at parse time, before jQuery (enqueued later, often in the footer)
+ * exists, and must start the request as early as possible. Plain ES5, no
+ * dependencies.
  */
 (function (w, d) {
 	'use strict';
@@ -31,6 +36,12 @@
 	var waiting = [];
 	w.AnchorCompliancePosture = P;
 
+	// Set by the runtime (frontend.js setConsent) the moment the visitor
+	// makes ANY choice on this pageview, persisted or not. A late answer
+	// must never grant over a choice, and a cookie check alone misses the
+	// cookies-blocked case. Defined here because this file runs first.
+	if (true !== w.AnchorComplianceChoiceMade) { w.AnchorComplianceChoiceMade = false; }
+
 	function hasCookie() {
 		return (' ' + d.cookie).indexOf(' ' + C.cookie + '=') !== -1;
 	}
@@ -40,7 +51,7 @@
 	}
 
 	function earlyGrant() {
-		if (!C.update || hasCookie() || gpc()) { return; }
+		if (!C.update || true === w.AnchorComplianceChoiceMade || hasCookie() || gpc()) { return; }
 		w.dataLayer = w.dataLayer || [];
 		if (typeof w.gtag !== 'function') {
 			w.gtag = function () { w.dataLayer.push(arguments); };

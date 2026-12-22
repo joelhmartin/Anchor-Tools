@@ -1021,7 +1021,11 @@
 			var payload = {
 				consent_id: consentId,
 				categories: categories,
-				method: method
+				method: method,
+				// The posture this page actually showed the visitor (strict,
+				// or optout after a relax), for the audit row. On a cached
+				// page the server cannot know it from the request.
+				posture: ('optout' === posture) ? 'optout' : 'strict'
 			};
 			// The policy version this choice was made against (payload
 			// `policyVersion`, normalized in Section 1). On a full-page-
@@ -1110,6 +1114,29 @@
 	var domReady = false;        // boot() has run
 	var presented = false;       // present() has run
 	var POSTURE_UI_WAIT_MS = 1500; // how long the banner waits for a pending posture answer
+
+	/**
+	 * The visitor made a choice on THIS pageview, whether or not the cookie
+	 * persisted (cookies blocked leaves hasChoice false). Shared with the
+	 * head bootstrap (assets/posture.js defines it first) through one window
+	 * flag, so a posture answer that lands after the visitor rejected can
+	 * never grant what they just refused: neither the head's early Consent
+	 * Mode update nor the runtime's late relax.
+	 */
+	var CHOICE_FLAG = 'AnchorComplianceChoiceMade';
+
+	function markChoiceMade() {
+		try { window[CHOICE_FLAG] = true; } catch (e) { /* ignore */ }
+	}
+
+	function choiceMade() {
+		return hasChoice || true === window[CHOICE_FLAG];
+	}
+
+	/** Is the preference panel the thing the visitor is looking at? */
+	function prefsOpen() {
+		return !!(prefs && !prefs.hasAttribute('hidden'));
+	}
 
 	function cacheDom() {
 		root = document.getElementById('anchor-cmp');
@@ -1457,6 +1484,7 @@
 	function setConsent(categories, method, opts) {
 		opts = opts || {};
 		var chosen = normalizeCategories(categories);
+		markChoiceMade();
 
 		// Identical decision, same instant: collapse it to a single record.
 		// A DIFFERENT decision inside the window is always honored — a visitor
@@ -2375,7 +2403,7 @@
 	function onLatePosture(result) {
 		awaitingPosture = false;
 
-		if (!hasChoice && 'optout' === decidePosture(result)) {
+		if (!choiceMade() && 'optout' === decidePosture(result)) {
 			relaxToOptout();
 			rememberOptout();
 			persistFirstTouch();
@@ -2481,8 +2509,10 @@
 			applyClientGpc();
 		}
 
-		if (hasChoice) {
-			closePanels();
+		if (choiceMade()) {
+			// Decided already. A panel still open after an unpersisted choice
+			// carries the save warning; leave it for the visitor to read.
+			if (!prefsOpen()) { closePanels(); }
 			return;
 		}
 
@@ -2495,6 +2525,15 @@
 			// must still land — and on a CACHED strict page relaxed
 			// client-side they are the entire fixup.
 			applyNoticeCopy();
+		}
+
+		if (prefsOpen()) {
+			// The visitor opened the preference panel ([anchor_consent_link])
+			// while the posture answer was pending. Keep it open; only the
+			// posture's page-level effect applies (the banner copy under it
+			// was already swapped above for opt-out).
+			if ('strict' === posture) { setStrictGate(true); }
+			return;
 		}
 
 		showBanner();
@@ -2537,7 +2576,7 @@
 			// is exactly that shape, shared with the do-not-sell link.
 			setConsent(dnsGrantSet(), 'gpc', { silent: true });
 			announce(i18nText('gpc_message', 'Your Global Privacy Control signal has been honored.'));
-		} else if ('optout' === posture && !hasChoice) {
+		} else if ('optout' === posture && !choiceMade()) {
 			// A definitive opt-out for this visitor. Recording it stops
 			// the notice reappearing on every page. Same shared grant
 			// set: functional is default-granted in this posture, so

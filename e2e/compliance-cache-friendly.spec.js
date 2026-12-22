@@ -325,3 +325,96 @@ test.describe('timing on a host that passes the country header (Kinsta)', () => 
     expect(await page.evaluate(() => window.AnchorCompliancePosture.early)).toBe(true);
   });
 });
+
+test.describe('choices made while the posture answer is still pending', () => {
+  test.use({ timezoneId: 'Europe/Berlin', extraHTTPHeaders: { 'CF-IPCountry': 'US' } });
+
+  /** Holds the posture answer until release() is called, then answers opt-out. */
+  async function holdPosture(page) {
+    let release;
+    const released = new Promise((r) => { release = r; });
+    await page.route(POSTURE_ENDPOINT, async (route) => {
+      await released;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'Cache-Control': 'no-store' },
+        body: JSON.stringify({ posture: 'optout', known: true }),
+      });
+    });
+    return () => release();
+  }
+
+  test('a reject with cookies blocked is never overridden by a late opt-out answer', async ({ page }) => {
+    // Cookies blocked: every write is dropped, so the choice cannot persist.
+    await page.addInitScript(() => {
+      const desc = Object.getOwnPropertyDescriptor(Document.prototype, 'cookie');
+      Object.defineProperty(Document.prototype, 'cookie', {
+        configurable: true,
+        get() { return desc.get.call(this); },
+        set() { /* blocked */ },
+      });
+    });
+    const release = await holdPosture(page);
+    const answered = page.waitForResponse((r) => POSTURE_ENDPOINT.test(r.url()));
+
+    await page.goto(seed.compliance_page_url);
+    await page.click('.anchor-cmp-link[data-anchor-action="open-preferences"]');
+    await expect(page.locator('#anchor-cmp-prefs')).toBeVisible();
+    await page.click('#anchor-cmp-prefs [data-anchor-action="reject-all"]');
+    expect(await page.evaluate(() => window.AnchorComplianceChoiceMade)).toBe(true);
+
+    release();
+    await answered;
+    await page.waitForTimeout(2000); // past the answer and the 1.5 s banner timer
+
+    for (const update of await consentUpdates(page)) {
+      expect(update.ad_storage).toBe('denied');
+      expect(update.analytics_storage).toBe('denied');
+    }
+    expect(await page.evaluate(() => window.AnchorCompliancePosture.early)).toBe(false);
+    const state = await page.evaluate(() => window.AnchorConsent.get());
+    expect(state.marketing).toBe(false);
+    expect(state.analytics).toBe(false);
+    expect(await page.locator('iframe.cmp-e2e-youtube').getAttribute('src')).toBeNull();
+    // The panel with the "could not be saved" warning stays put.
+    await expect(page.locator('#anchor-cmp-prefs')).toBeVisible();
+    await expect(page.locator('#anchor-cmp-banner')).toBeHidden();
+  });
+
+  test('preferences opened during the wait stay open when the answer and the timer land', async ({ page }) => {
+    const release = await holdPosture(page);
+    const answered = page.waitForResponse((r) => POSTURE_ENDPOINT.test(r.url()));
+
+    await page.goto(seed.compliance_page_url);
+    await page.click('.anchor-cmp-link[data-anchor-action="open-preferences"]');
+    const prefs = page.locator('#anchor-cmp-prefs');
+    await expect(prefs).toBeVisible();
+
+    await page.waitForTimeout(1800); // the 1.5 s banner timer fires
+    await expect(prefs).toBeVisible();
+    await expect(page.locator('#anchor-cmp-banner')).toBeHidden();
+
+    release();
+    await answered;
+    // The opt-out answer still applies to the page underneath.
+    await expect(page.locator('iframe.cmp-e2e-youtube')).toHaveAttribute('src', /youtube\.com\/embed/);
+    await expect(page.locator('#anchor-cmp')).not.toHaveClass(/anchor-cmp--gate/);
+    await expect(prefs).toBeVisible();
+    await expect(page.locator('#anchor-cmp-banner')).toBeHidden();
+  });
+});
+
+test.describe('audit record', () => {
+  test.use({ timezoneId: 'Europe/Berlin', extraHTTPHeaders: { 'CF-IPCountry': 'US' } });
+
+  test('the consent POST carries the posture the page showed', async ({ page }) => {
+    await visit(page);
+    await expect(page.locator('#anchor-cmp')).toHaveClass(/anchor-cmp--notice/);
+    const [request] = await Promise.all([
+      page.waitForRequest((r) => /anchor-compliance\/v1\/consent/.test(r.url()) && r.method() === 'POST'),
+      page.click('#anchor-cmp-banner [data-anchor-action="accept-all"]'),
+    ]);
+    expect(request.postDataJSON().posture).toBe('optout');
+  });
+});

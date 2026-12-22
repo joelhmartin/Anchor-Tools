@@ -53,6 +53,16 @@ class Test_Compliance_Page_Posture extends WP_UnitTestCase {
 		$this->assertTrue( Anchor_Compliance_Settings::get()['advanced']['cache_friendly'] );
 	}
 
+	public function test_wait_for_update_defaults_to_1000_ms_but_a_stored_value_wins() {
+		$this->assertSame( 1000, Anchor_Compliance_Settings::defaults()['advanced']['wait_for_update'] );
+		$this->assertSame( 1000, Anchor_Compliance_Settings::sanitize( [ 'advanced' => [] ] )['advanced']['wait_for_update'] );
+
+		// A site that saved its settings stores wait_for_update explicitly, so
+		// the new default does not reach it; rollout has to set it.
+		update_option( Anchor_Compliance_Module::OPTION_KEY, [ 'advanced' => [ 'wait_for_update' => 500 ] ], false );
+		$this->assertSame( 500, (int) Anchor_Compliance_Settings::get()['advanced']['wait_for_update'] );
+	}
+
 	public function test_sanitize_treats_the_setting_as_a_checkbox() {
 		$on  = Anchor_Compliance_Settings::sanitize( [ 'advanced' => [ 'cache_friendly' => '1' ] ] );
 		$off = Anchor_Compliance_Settings::sanitize( [ 'advanced' => [] ] );

@@ -24,6 +24,9 @@ Usage:
 
 == Changelog ==
 
+= 3.54.4 =
+* Compliance: fixed visitors sometimes getting another visitor's region. On cache-friendly pages the banner asks the site which region the visitor is in, and some hosts (Kinsta) cached that answer for an hour, so whoever asked first decided it for everyone: US visitors could get the strict EU banner with the blurred page, and EU visitors could get the US notice. Every ask now uses a one-off address, which hosts don't cache.
+
 = 3.54.3 =
 * Compliance: the bottom banner now sits on one line on desktop, like the owner's reference: a short message, Accept All, a Customize link, and a close (X) button in its top-right corner. On phones the message sits above Accept All and Customize, with the X in the corner. The default US message is now "We use cookies to run this site and measure our ads. You can opt out under Customize."; sites still showing the old default message get the new one on update, and sites that wrote their own keep it. The EU/UK message is unchanged and may take two lines.
 * Compliance: the X (and the Escape key) on the banner counts as Accept All for US visitors. For visitors in the EU, UK and other strict regions it does NOT count as consent: it closes the banner and records "necessary only", exactly like Reject All.

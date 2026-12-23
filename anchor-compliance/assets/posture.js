@@ -119,7 +119,13 @@
 		var xhr;
 		try {
 			xhr = new w.XMLHttpRequest();
-			xhr.open('GET', C.url, true);
+			// A fresh query string on every ask. Some hosts' page caches (Kinsta's, seen
+			// 2026-12-23) store a bare /wp-json/ GET for an hour despite the route's
+			// no-store header, so the first visitor's posture was served to everyone:
+			// US visitors got the strict gate, EU visitors could get opt-out. Hosts skip
+			// the cache for a URL they have never seen, so the answer stays per visitor.
+			var bust = '_acmp=' + (new Date().getTime()).toString(36) + Math.random().toString(36).slice(2, 8);
+			xhr.open('GET', C.url + (C.url.indexOf('?') === -1 ? '?' : '&') + bust, true);
 			xhr.timeout = 4000;
 			xhr.setRequestHeader('Accept', 'application/json');
 		} catch (e) {

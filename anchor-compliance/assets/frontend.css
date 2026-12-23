@@ -1920,7 +1920,9 @@ html.anchor-cmp-scroll-lock body {
  * "tab" like alaskadentalartsmuldoon.com's, but narrower). The floating
  * card it replaced as the default covered accessibility launchers, chat
  * bubbles and "Text us" buttons. Copy left, actions right; under 601px the
- * actions drop to a second row. The heading stays in the DOM as the
+ * actions drop to a second row. 3.54.3: the row is Accept All, (Reject All,
+ * strict only), a Customize link and an X, and the strip is as wide as its
+ * content up to 1100px so the short opt-out text stays on one line. The heading stays in the DOM as the
  * dialog's accessible name but is visually hidden: a strip has no title.
  *
  * Only the shell changes. Every control, data attribute and ARIA hook is
@@ -1950,10 +1952,14 @@ html.anchor-cmp-scroll-lock body {
 	column-gap: 1.25em;
 	row-gap: .25em;
 	width: auto;
-	max-width: min(45em, calc(100% - var(--acmp-avoid-left, 0px) - var(--acmp-avoid-right, 0px)));
+	/* As wide as its content (3.54.3: one row at desktop, like the owner's
+	 * reference), up to 1100px; longer copy wraps inside column 1. */
+	max-width: min(1100px, calc(100% - var(--acmp-avoid-left, 0px) - var(--acmp-avoid-right, 0px)));
 	max-height: none;
 	overflow: visible;
-	padding: .4375em .4375em .4375em 1.125em;
+	--acmp-tab-pad-y: .4375em;
+	position: relative;
+	padding: var(--acmp-tab-pad-y) calc(44px + 8px) var(--acmp-tab-pad-y) 1.125em;
 	border: 1px solid var(--acmp-line);
 	border-radius: var(--acmp-radius);
 	box-shadow: var(--acmp-shadow-soft), inset 0 1px 0 var(--acmp-lip);
@@ -1984,6 +1990,8 @@ html.anchor-cmp-scroll-lock body {
 }
 
 #anchor-cmp.anchor-cmp--tab .anchor-cmp-body {
+	grid-row: 1;
+	align-self: center;
 	text-wrap: pretty;
 }
 
@@ -1995,7 +2003,9 @@ html.anchor-cmp-scroll-lock body {
 
 #anchor-cmp.anchor-cmp--tab #anchor-cmp-banner .anchor-cmp-actions {
 	grid-column: 2;
-	grid-row: 1 / span 4;
+	/* Row 1 only: the text shares the row with the controls and is centred
+	 * on them; a GPC notice / save warning goes on the rows below. */
+	grid-row: 1;
 	display: flex;
 	flex-direction: row;
 	flex-wrap: nowrap;
@@ -2039,6 +2049,47 @@ html.anchor-cmp-scroll-lock body {
 	transform: none;
 }
 
+/* The X (3.54.3, owner): a corner close control pinned to the strip's
+ * top-right, outside the button row. A 44px target with a 16px icon,
+ * centred on the first row (the 36px controls plus the strip's padding);
+ * the strip reserves padding on that side so nothing runs under it.
+ * frontend.js dismissBanner(): Accept All in opt-out regions, necessary
+ * only (= Reject All) in strict ones. */
+#anchor-cmp.anchor-cmp--tab #anchor-cmp-banner .anchor-cmp-close {
+	position: absolute;
+	inset-block-start: calc(var(--acmp-tab-pad-y) + 18px - 22px);
+	inset-inline-end: 4px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 44px;
+	height: 44px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	border-radius: 999px;
+	background: none;
+	color: var(--acmp-muted);
+	font-size: 1em;
+	line-height: 1;
+	cursor: pointer;
+	transition: background-color .15s ease, color .15s ease;
+}
+
+#anchor-cmp.anchor-cmp--tab #anchor-cmp-banner .anchor-cmp-close:hover {
+	background: var(--acmp-wash-2);
+	color: var(--acmp-ink);
+}
+
+#anchor-cmp.anchor-cmp--tab #anchor-cmp-banner .anchor-cmp-close svg {
+	width: 16px;
+	height: 16px;
+}
+
+#anchor-cmp.anchor-cmp--tab #anchor-cmp-banner .anchor-cmp-close .anchor-cmp-close-glyph {
+	font-size: 1.375em;
+}
+
 /* Opt-out notice: the statutory link, in full, beside Customize. It may
  * wrap onto two lines inside its own box; it is never shortened. */
 #anchor-cmp.anchor-cmp--tab.anchor-cmp--notice #anchor-cmp-banner .anchor-cmp-actions .anchor-cmp-btn--reject {
@@ -2077,9 +2128,15 @@ html.anchor-cmp-scroll-lock body {
 		gap: .375em 1em;
 	}
 
-	/* Accept takes the far end of the row; the links share the start. */
-	#anchor-cmp.anchor-cmp--tab #anchor-cmp-banner .anchor-cmp-actions .anchor-cmp-btn--accept {
-		margin-inline-start: auto;
+	/* Phone: the X in the top-right corner, the text kept clear of it,
+	 * Accept All and Customize on the row below. */
+	#anchor-cmp.anchor-cmp--tab #anchor-cmp-banner .anchor-cmp-close {
+		inset-block-start: 2px;
+		inset-inline-end: 2px;
+	}
+
+	#anchor-cmp.anchor-cmp--tab .anchor-cmp-body {
+		padding-inline-end: 40px;
 	}
 
 	#anchor-cmp.anchor-cmp--tab.anchor-cmp--notice #anchor-cmp-banner .anchor-cmp-actions .anchor-cmp-btn--reject {

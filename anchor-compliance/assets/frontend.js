@@ -1449,7 +1449,13 @@
 		if (isEscape && !openDialog && 'optout' === posture &&
 			banner && !banner.hasAttribute('hidden')) {
 			e.preventDefault();
-			closePanels();
+			// 3.54.3: a banner with an X (the tab layout) treats Escape as
+			// the X. See dismissBanner() for what that records.
+			if (bannerHasX()) {
+				dismissBanner();
+			} else {
+				closePanels();
+			}
 			return;
 		}
 
@@ -1498,7 +1504,12 @@
 			 *     the pill): Escape is a plain cancel. It closes the panel
 			 *     and leaves the stored choice exactly as it was.
 			 *
-			 * Under no branch does Escape call setConsent().
+			 * Under no branch does Escape call setConsent() — EXCEPT the
+			 * 3.54.3 owner decision for banners that carry an X (the tab
+			 * layout): there Escape on the banner is the X (dismissBanner()).
+			 * In strict posture that records necessary-only, the same as
+			 * Reject All, so it still never grants anything there. In
+			 * opt-out posture the X equals Accept All (owner, 3.54.3).
 			 */
 			if (openDialog === prefs && hasChoice) {
 				e.preventDefault();
@@ -1521,12 +1532,37 @@
 				}
 				return;
 			}
+			if (openDialog === banner && bannerHasX()) {
+				e.preventDefault();
+				dismissBanner();
+				return;
+			}
 			if ('optout' === posture) {
 				e.preventDefault();
 				closePanels();
 				releaseFocus();
 			}
-			// Strict + no choice: intentionally no branch. Inert.
+			// Strict + no choice, banner without an X: intentionally no
+			// branch. Inert.
+		}
+	}
+
+	/** Whether the banner carries the X (tab layout, 3.54.3). */
+	function bannerHasX() {
+		return !!(banner && qs('[data-anchor-action="dismiss"]', banner));
+	}
+
+	/**
+	 * The banner's X (and Escape on a banner that has one), owner decision
+	 * 3.54.3. Opt-out regions: the same as Accept All. Strict regions: it
+	 * must NOT count as consent, so it records necessary-only, exactly what
+	 * Reject All records — the strict defaults stay in force.
+	 */
+	function dismissBanner() {
+		if ('optout' === posture) {
+			setConsent(ALL_CATEGORIES.slice(), 'banner');
+		} else {
+			setConsent(['necessary'], 'banner');
 		}
 	}
 
@@ -2184,6 +2220,10 @@
 		switch (action) {
 			case 'accept-all':
 				setConsent(ALL_CATEGORIES.slice(), 'banner');
+				break;
+
+			case 'dismiss':
+				dismissBanner();
 				break;
 
 			case 'reject-all':

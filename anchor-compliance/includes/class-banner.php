@@ -580,20 +580,40 @@ class Anchor_Compliance_Banner {
 		// order; the two decision peers keep identical geometry (section 5 of
 		// frontend.css) — Customize joining them as an equal-sized outlined
 		// button is fine, the one-way ban is on DEMOTING reject.
+		//
+		// 3.54.3, tab layout only (owner reference: alaskadentalartsmuldoon.com):
+		// Accept All, Reject All (strict only; the runtime hides it in opt-out
+		// posture), then a Customize text link; the X follows the row in the
+		// DOM (last in focus order) and frontend.css pins it to the strip's
+		// top-right corner. The X is dismissBanner() in frontend.js: Accept
+		// All in opt-out regions, necessary-only (= Reject All) in strict ones.
+		$buttons = [
+			'customize' => sprintf(
+				'<button type="button" class="anchor-cmp-btn anchor-cmp-btn--customize" data-anchor-action="customize" aria-controls="anchor-cmp-prefs">%s</button>',
+				wp_kses_post( $content['customize_label'] )
+			),
+			'reject'    => sprintf(
+				'<button type="button" class="anchor-cmp-btn anchor-cmp-btn--reject" data-anchor-action="reject-all">%s</button>',
+				wp_kses_post( $reject_label )
+			),
+			'accept'    => sprintf(
+				'<button type="button" class="anchor-cmp-btn anchor-cmp-btn--accept" data-anchor-action="accept-all">%s</button>',
+				wp_kses_post( $content['accept_label'] )
+			),
+		];
 		echo '<div class="anchor-cmp-actions">';
-		printf(
-			'<button type="button" class="anchor-cmp-btn anchor-cmp-btn--customize" data-anchor-action="customize" aria-controls="anchor-cmp-prefs">%s</button>',
-			wp_kses_post( $content['customize_label'] )
-		);
-		printf(
-			'<button type="button" class="anchor-cmp-btn anchor-cmp-btn--reject" data-anchor-action="reject-all">%s</button>',
-			wp_kses_post( $reject_label )
-		);
-		printf(
-			'<button type="button" class="anchor-cmp-btn anchor-cmp-btn--accept" data-anchor-action="accept-all">%s</button>',
-			wp_kses_post( $content['accept_label'] )
-		);
-		echo '</div>'; // .anchor-cmp-actions
+		if ( 'tab' === $appearance['layout'] ) {
+			echo $buttons['accept'] . $buttons['reject'] . $buttons['customize']; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+			echo '</div>'; // .anchor-cmp-actions
+			printf(
+				'<button type="button" class="anchor-cmp-close" data-anchor-action="dismiss" aria-label="%s">%s</button>',
+				esc_attr__( 'Close', 'anchor-schema' ),
+				self::close_icon() // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup.
+			);
+		} else {
+			echo $buttons['customize'] . $buttons['reject'] . $buttons['accept']; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+			echo '</div>'; // .anchor-cmp-actions
+		}
 		echo '</div>'; // #anchor-cmp-banner
 
 		// ── Preference panel ──────────────────────────────────────────

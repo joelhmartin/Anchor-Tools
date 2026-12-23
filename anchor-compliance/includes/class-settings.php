@@ -20,9 +20,19 @@ class Anchor_Compliance_Settings {
 	 * Revision of the STORED option's shape/defaults, kept at the top level
 	 * of the option under `_rev` (get() ignores it; sanitize() stamps it).
 	 * 2 = 3.54.1, the `tab` default; 3 = 3.54.2, the footer-link re-open
-	 * control (see maybe_migrate()).
+	 * control; 4 = 3.54.3, the one-line opt-out notice text (see
+	 * maybe_migrate()).
 	 */
-	const OPTION_REV = 3;
+	const OPTION_REV = 4;
+
+	/**
+	 * Every opt-out notice text this plugin ever shipped as its default
+	 * (only one before 3.54.3). A stored notice_body equal to one of these
+	 * was never edited by the site and moves to the current default.
+	 */
+	const OLD_NOTICE_BODIES = [
+		'We use cookies and similar technologies. You may opt out of the sale or sharing of your personal information.',
+	];
 
 	/** Re-open control styles: an in-flow footer link, or the floating pill. */
 	const REOPEN_MODES = [ 'footer', 'floating' ];
@@ -98,7 +108,7 @@ class Anchor_Compliance_Settings {
 				'reject_label'    => __( 'Reject All', 'anchor-schema' ),
 				'customize_label' => __( 'Customize', 'anchor-schema' ),
 				'save_label'      => __( 'Save Preferences', 'anchor-schema' ),
-				'notice_body'     => __( 'We use cookies and similar technologies. You may opt out of the sale or sharing of your personal information.', 'anchor-schema' ),
+				'notice_body'     => __( 'We use cookies to run this site and measure our ads. You can opt out under Customize.', 'anchor-schema' ),
 				'dns_label'       => __( 'Do Not Sell or Share My Personal Information', 'anchor-schema' ),
 				// Opt-out regions: the re-open button's label (3.54.2), the
 				// Cal. Code Regs. tit. 11 § 7015(b) alternative opt-out link.
@@ -234,6 +244,19 @@ class Anchor_Compliance_Settings {
 		// only a site that has already picked one keeps it.
 		if ( $rev < 3 && ! in_array( $stored['appearance']['reopen'] ?? '', self::REOPEN_MODES, true ) ) {
 			$stored['appearance']['reopen'] = 'footer';
+		}
+
+		// 4: the opt-out notice text becomes one short line (tab banner on
+		// one row at desktop). Only an untouched old default is replaced;
+		// a site's own wording is never overwritten.
+		if ( $rev < 4 && isset( $stored['content']['notice_body'] ) && is_string( $stored['content']['notice_body'] ) ) {
+			$old = self::OLD_NOTICE_BODIES;
+			foreach ( self::OLD_NOTICE_BODIES as $text ) {
+				$old[] = __( $text, 'anchor-schema' ); // phpcs:ignore WordPress.WP.I18n.NonSingularStringLiteralText -- matching a stored translated default.
+			}
+			if ( in_array( trim( $stored['content']['notice_body'] ), $old, true ) ) {
+				$stored['content']['notice_body'] = self::defaults()['content']['notice_body'];
+			}
 		}
 
 		$stored['_rev'] = self::OPTION_REV;

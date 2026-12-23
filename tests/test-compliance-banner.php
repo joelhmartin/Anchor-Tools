@@ -104,9 +104,11 @@ class Test_Compliance_Banner extends WP_UnitTestCase {
 	/**
 	 * 2026-08 iteration: the banner row is Customize / Reject All / Accept
 	 * All in that order — DOM order = visual order = focus order. (The
-	 * preference footer keeps its own reject/save/accept order.)
+	 * preference footer keeps its own reject/save/accept order.) The tab
+	 * layout has its own order since 3.54.3 (test-compliance-oneline.php).
 	 */
 	public function test_banner_action_row_order_is_customize_reject_accept() {
+		update_option( Anchor_Compliance_Module::OPTION_KEY, [ 'appearance' => [ 'layout' => 'floating', 'position' => 'bottom-right' ] ], false );
 		ob_start();
 		$this->banner()->render();
 		$html = ob_get_clean();

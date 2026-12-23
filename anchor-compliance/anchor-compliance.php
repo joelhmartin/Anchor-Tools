@@ -21,7 +21,7 @@ class Anchor_Compliance_Module {
 	 * only the fallback when a file can't be stat'd — but bump it anyway when
 	 * assets change, so the fallback path still busts caches.
 	 */
-	const VERSION = '1.1.2';
+	const VERSION = '1.1.3';
 
 	/** @var self|null */
 	private static $instance = null;

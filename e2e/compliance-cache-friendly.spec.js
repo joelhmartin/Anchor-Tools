@@ -111,6 +111,9 @@ test.describe('US visitor on the shared strict page', () => {
 
     expect(await posture.json()).toEqual({ posture: 'optout', known: true });
     expect(posture.headers()['cache-control']).toContain('no-store');
+    // Every ask carries its own query string, so a host cache that ignores
+    // no-store can never hand one visitor's answer to the next.
+    expect(new URL(posture.url()).searchParams.get('_acmp')).toMatch(/^[a-z0-9]{8,}$/);
 
     const banner = page.locator('#anchor-cmp-banner');
     await expect(banner).toBeVisible();

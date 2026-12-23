@@ -88,7 +88,9 @@ for (const [name, opts] of [
       await expect(banner).not.toContainText('Do Not Sell');
       // Not reachable by Tab either.
       const tabbable = await banner.locator('button:visible').allTextContents();
-      expect(tabbable.map((t) => t.trim())).toEqual(['Customize', 'Accept All']);
+      // 3.54.3 tab order: Accept All, Customize, then the corner X.
+      expect(tabbable.map((t) => t.trim())).toEqual(['Accept All', 'Customize', '']);
+      await expect(banner.locator('[data-anchor-action="dismiss"]')).toHaveAccessibleName('Close');
 
       // While the banner shows, Customize is the path to the opt-out.
       await banner.locator('[data-anchor-action="customize"]').click();
@@ -128,7 +130,7 @@ for (const [name, opts] of [
 test.describe('US visitor, shortcode link and dismissal', () => {
   test.use({ timezoneId: 'America/Chicago' });
 
-  test('[anchor_consent_link] becomes Your Privacy Choices; dismissing leaves it as the way back', async ({ page, context }) => {
+  test('[anchor_consent_link] becomes Your Privacy Choices; after the X it is the way back', async ({ page, context }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(seed.compliance_page_url);
     await expect(page.locator('#anchor-cmp-banner')).toBeVisible();
@@ -144,7 +146,8 @@ test.describe('US visitor, shortcode link and dismissal', () => {
     await expect(page.locator('#anchor-cmp-banner')).toBeHidden();
     await expectChoices(page, PAGE_LINK);
     await expect(page.locator('#anchor-cmp-reopen')).toBeHidden();
-    expect(await readConsentCookie(context)).toBeNull();
+    // Escape = the X = Accept All in an opt-out region (3.54.3).
+    expect((await readConsentCookie(context)).cats).toContain('marketing');
   });
 
   test('floating button (opt-in) is the labelled Your Privacy Choices pill', async ({ page }) => {

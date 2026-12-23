@@ -73,7 +73,7 @@ class Test_Compliance_Reopen_Control extends WP_UnitTestCase {
 		$this->assertTrue( Anchor_Compliance_Settings::maybe_migrate() );
 
 		$stored = $this->stored();
-		$this->assertSame( 3, $stored['_rev'] );
+		$this->assertSame( Anchor_Compliance_Settings::OPTION_REV, $stored['_rev'] );
 		$this->assertSame( 'footer', $stored['appearance']['reopen'] );
 		$this->assertSame( 'bar', $stored['appearance']['layout'], 'The rev-2 step does not run again.' );
 		$this->assertSame( 'bottom-right', $stored['appearance']['pill_position'], 'Pill choices are kept for a later switch back.' );

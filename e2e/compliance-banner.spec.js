@@ -336,15 +336,16 @@ test.describe('consent banner (client-relaxed opt-out posture)', () => {
     await expect(page.locator(SHOWN_REOPEN)).toHaveCount(0);
     expect(await readConsentCookie(context)).toBeNull();
 
-    // The NOTICE itself stays dismissible without a choice — via Escape with
-    // no dialog open (the deliberate ESC-never-grants design). That dismissal
-    // leaves the page's own consent link as the way back (so no footer link
-    // is added beside it) and still writes no cookie.
+    // Escape with no dialog open is the banner's X (3.54.3, tab layout):
+    // in this opt-out posture that is Accept All (compliance-oneline.spec.js
+    // covers it). The page's own consent link stays the way back, so no
+    // footer link is added beside it.
     await page.keyboard.press('Escape');
     await expect(banner).toBeHidden();
     await expect(page.locator('#anchor-cmp-reopen')).toBeHidden();
     await expect(page.locator('.anchor-cmp-link[data-anchor-action="open-preferences"]:not([data-acmp-own])')).toBeVisible();
-    expect(await readConsentCookie(context)).toBeNull();
+    const cookie = await readConsentCookie(context);
+    expect(cookie.cats).toEqual(expect.arrayContaining(['necessary', 'functional', 'analytics', 'marketing']));
   });
 
   test('[anchor_do_not_sell] shows a VISIBLE confirmation toast and records the opt-out', async ({ page, context }) => {

@@ -482,4 +482,33 @@ class Test_Translate_Buyer extends Anchor_Translate_TestCase {
 		$this->assertWPError( ( new Anchor_Translate_Phrase_Buyer() )->test_connection( 'en', 'es' ) );
 		$this->assertSame( [], $this->status_calls );
 	}
+
+	public function test_a_link_inside_a_link_completes_and_is_then_free() {
+		$this->upper();
+		$page  = [ '<a href="/1">one <a href="/2">two</a> three</a>' ];
+		$first = $this->buy( $page );
+		$this->assertSame( [], $first['missing'] );
+		$this->assertSame( '<a href="/1">ONE <a href="/2">TWO</a> THREE</a>', $first['found'][0] );
+		$calls = count( $this->google_calls() );
+		$spent = $this->spent();
+		$sent  = array_merge( ...array_column( $this->google_calls(), 'q' ) );
+		$this->assertSame( [ 'one', 'two', 'three' ], $sent, 'A sentence that cannot decode is never bought.' );
+		$this->assertSame( strlen( 'onetwothree' ), $spent );
+
+		$this->assertSame( $first, $this->buy( $page ) );
+		$this->assertCount( $calls, $this->google_calls() );
+		$this->assertSame( $spent, $this->spent() );
+	}
+
+	public function test_a_string_bought_by_a_fallback_is_not_sent_again_by_a_later_batch() {
+		$this->stub_google( static function ( $text ) {
+			return preg_replace( '/<[^>]*>/', '', $text ); // Every sentence comes back without its tags.
+		} );
+		$result = $this->buy( [ 'Call <b>today</b> for more', str_repeat( 'a', 4995 ), 'today' ] );
+		$this->assertSame( [], $result['missing'] );
+
+		$sent = array_merge( ...array_column( $this->google_calls(), 'q' ) );
+		$this->assertContains( 'today', $sent );
+		$this->assertSame( array_values( array_unique( $sent ) ), $sent );
+	}
 }

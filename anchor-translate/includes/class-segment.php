@@ -37,10 +37,10 @@ class Anchor_Translate_Segment {
 
     const VOID_TAGS = [ 'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr' ];
 
-    /** Elements whose content is never sent. */
     /** What \s matches beyond ASCII. */
     const WIDE_SPACES = [ "\u{0085}", "\u{00A0}", "\u{1680}", "\u{180E}", "\u{2000}", "\u{2001}", "\u{2002}", "\u{2003}", "\u{2004}", "\u{2005}", "\u{2006}", "\u{2007}", "\u{2008}", "\u{2009}", "\u{200A}", "\u{2028}", "\u{2029}", "\u{202F}", "\u{205F}", "\u{3000}" ];
 
+    /** Elements whose content is never sent. */
     const OPAQUE_TAGS = [ 'audio', 'canvas', 'code', 'iframe', 'kbd', 'math', 'noscript', 'object', 'pre', 'samp', 'script', 'select', 'style', 'svg', 'template', 'textarea', 'video' ];
 
     /** @var string What to buy. Empty when unbalanced or when there is nothing to translate. */
@@ -302,6 +302,10 @@ class Anchor_Translate_Segment {
                 $this->items[]  = [ 't' => 'atom', 'name' => 'br', 'html' => substr( $html, $offset, $end - $offset ) ];
                 $at            = $end;
             } else {
+                // A link opened inside a link can never come back that way (see match_tag), so buy the runs.
+                if ( 'a' === $name && in_array( 'a', array_column( array_intersect_key( $this->items, array_flip( $stack ) ), 'name' ), true ) ) {
+                    $this->balanced = false;
+                }
                 $stack[]       = count( $this->items );
                 $this->items[] = [ 't' => 'open', 'name' => $name, 'html' => $token ];
             }

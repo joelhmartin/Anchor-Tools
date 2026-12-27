@@ -165,7 +165,13 @@ class Anchor_Translate_Phrase_Buyer {
                 $this->blocked = true;
                 return;
             }
-            $this->buy_batch( $batch, $wanted, $lang );
+            // A run bought by an earlier batch's fallback may be waiting in this one: never send it twice.
+            $batch = array_values( array_filter( $batch, function ( $wire ) {
+                return ! isset( $this->have[ $wire ] );
+            } ) );
+            if ( $batch ) {
+                $this->buy_batch( $batch, $wanted, $lang );
+            }
         }
     }
 

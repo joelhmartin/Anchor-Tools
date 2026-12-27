@@ -21,7 +21,7 @@ abstract class Anchor_Translate_TestCase extends WP_UnitTestCase {
 		$this->google_calls  = [];
 
 		$dir = ANCHOR_TOOLS_PLUGIN_DIR . 'anchor-translate/includes/';
-		foreach ( [ 'budget', 'google-provider', 'language', 'shortcode', 'response-translator', 'request' ] as $name ) {
+		foreach ( [ 'budget', 'google-provider', 'language', 'shortcode', 'response-translator', 'request', 'schema', 'phrase-store', 'spend-ledger' ] as $name ) {
 			require_once $dir . 'class-' . $name . '.php';
 		}
 	}
@@ -29,6 +29,28 @@ abstract class Anchor_Translate_TestCase extends WP_UnitTestCase {
 	public function tear_down() {
 		$_SERVER = $this->server_backup;
 		parent::tear_down();
+	}
+
+	/**
+	 * Real tables instead of the per-test TEMPORARY ones: other processes must see them (race test) and
+	 * dbDelta needs to find them again. Created once per class; rows roll back with the test transaction.
+	 */
+	protected function use_real_tables(): void {
+		global $wpdb;
+		remove_filter( 'query', [ $this, '_create_temporary_tables' ] );
+		remove_filter( 'query', [ $this, '_drop_temporary_tables' ] );
+		if ( Anchor_Translate_Schema::ledger_table() !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', Anchor_Translate_Schema::ledger_table() ) ) ) {
+			Anchor_Translate_Schema::install(); // DDL commits; autocommit stays off, so a fresh transaction follows.
+		}
+	}
+
+	public static function tear_down_after_class() {
+		global $wpdb;
+		if ( class_exists( 'Anchor_Translate_Schema', false ) ) {
+			$wpdb->query( 'DROP TABLE IF EXISTS ' . Anchor_Translate_Schema::phrase_table() . ', ' . Anchor_Translate_Schema::ledger_table() ); // phpcs:ignore WordPress.DB
+			delete_option( Anchor_Translate_Schema::VERSION_OPTION );
+		}
+		parent::tear_down_after_class();
 	}
 
 	/**

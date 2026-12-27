@@ -151,5 +151,28 @@ if ( get_option( 'anchor_announcements_delete_data_on_uninstall' ) ) {
 }
 
 /*
+ * -- Anchor Translate -----------------------------------------------------
+ * Machine translations of public copy and a character tally: both can be rebuilt, so nothing is kept.
+ * Mirrors anchor-translate/includes/class-schema.php (tables, DB option, cron) and
+ * anchor-translate.php (OPTION_KEY, REWRITE_OPTION).
+ */
+$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}anchor_translate_phrases" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}anchor_translate_ledger" );  // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+
+delete_option( 'anchor_translate_options' );
+delete_option( 'anchor_translate_db_version' );
+delete_option( 'anchor_translate_budget' );
+delete_option( 'anchor_translate_rewrite_version' );
+
+wp_clear_scheduled_hook( 'anchor_translate_prune_phrases' );
+
+// Phrase and page transients left by earlier versions.
+$wpdb->query(
+	"DELETE FROM {$wpdb->options}
+	 WHERE option_name LIKE '\_transient\_anchor\_translate\_%'
+	    OR option_name LIKE '\_transient\_timeout\_anchor\_translate\_%'"
+); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+
+/*
  * -- (next module with persistent artifacts goes here) -------------------
  */

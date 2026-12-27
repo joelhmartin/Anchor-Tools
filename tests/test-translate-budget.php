@@ -1,0 +1,162 @@
+<?php
+/**
+ * Translate: the spend ledger. Characters are billed, so these are money tests.
+ *
+ * @package Anchor\Translate\Tests
+ */
+
+class Test_Translate_Budget extends Anchor_Translate_TestCase {
+
+	public function set_up() {
+		parent::set_up();
+		$this->use_real_tables();
+		$this->cap( 100 );
+	}
+
+	private function cap( $value ): void {
+		remove_all_filters( 'anchor_translate_daily_character_limit' );
+		add_filter( 'anchor_translate_daily_character_limit', static function () use ( $value ) {
+			return $value;
+		} );
+	}
+
+	private function warm( int $chars ): void {
+		remove_all_filters( 'anchor_translate_warm_allowance' );
+		add_filter( 'anchor_translate_warm_allowance', static function () use ( $chars ) {
+			return $chars;
+		} );
+		Anchor_Translate_Spend_Ledger::grant_warm_allowance();
+	}
+
+	private function today(): string {
+		return gmdate( 'Y-m-d' );
+	}
+
+	public function test_reserve_stops_at_the_daily_cap() {
+		$this->assertSame( $this->today(), Anchor_Translate_Spend_Ledger::reserve( 60 ) );
+		$this->assertNull( Anchor_Translate_Spend_Ledger::reserve( 60 ) );
+		$this->assertSame( 60, Anchor_Translate_Spend_Ledger::spent_today() );
+		$this->assertSame( $this->today(), Anchor_Translate_Spend_Ledger::reserve( 40 ), 'Exactly reaching the cap is allowed.' );
+		$this->assertNull( Anchor_Translate_Spend_Ledger::reserve( 1 ) );
+	}
+
+	public function test_warm_pool_is_used_after_the_day_is_spent() {
+		$this->warm( 50 );
+		Anchor_Translate_Spend_Ledger::reserve( 100 );
+
+		$this->assertSame( 'warm', Anchor_Translate_Spend_Ledger::reserve( 50 ) );
+		$this->assertNull( Anchor_Translate_Spend_Ledger::reserve( 1 ) );
+		$this->assertSame( 0, Anchor_Translate_Spend_Ledger::warm_remaining() );
+		$this->assertSame( 100, Anchor_Translate_Spend_Ledger::spent_today() );
+	}
+
+	public function test_a_reservation_is_never_split_across_buckets() {
+		$this->warm( 50 );
+		Anchor_Translate_Spend_Ledger::reserve( 80 );
+
+		$this->assertNull( Anchor_Translate_Spend_Ledger::reserve( 60 ) );
+		$this->assertSame( 80, Anchor_Translate_Spend_Ledger::spent_today() );
+		$this->assertSame( 50, Anchor_Translate_Spend_Ledger::warm_remaining() );
+	}
+
+	public function test_grant_sets_the_pool_instead_of_adding_to_it() {
+		$this->warm( 50 );
+		$this->warm( 50 );
+		$this->assertSame( 50, Anchor_Translate_Spend_Ledger::warm_remaining() );
+	}
+
+	public function test_default_limit_and_allowance() {
+		remove_all_filters( 'anchor_translate_daily_character_limit' );
+		remove_all_filters( 'anchor_translate_warm_allowance' );
+		Anchor_Translate_Spend_Ledger::grant_warm_allowance();
+
+		$this->assertSame( 20000, Anchor_Translate_Spend_Ledger::limit() );
+		$this->assertSame( 300000, Anchor_Translate_Spend_Ledger::warm_remaining() );
+	}
+
+	public function test_zero_or_negative_cap_spends_nothing_daily() {
+		foreach ( [ 0, -5, '0' ] as $value ) {
+			$this->cap( $value );
+			$this->assertSame( 0, Anchor_Translate_Spend_Ledger::limit() );
+			$this->assertNull( Anchor_Translate_Spend_Ledger::reserve( 1 ) );
+		}
+		$this->assertSame( 0, Anchor_Translate_Spend_Ledger::spent_today() );
+
+		foreach ( [ null, false, 'lots' ] as $value ) {
+			$this->cap( $value );
+			$this->assertSame( 20000, Anchor_Translate_Spend_Ledger::limit() );
+		}
+	}
+
+	public function test_zero_or_negative_reservations_charge_nothing() {
+		$this->warm( 50 );
+
+		$this->assertNull( Anchor_Translate_Spend_Ledger::reserve( 0 ) );
+		$this->assertNull( Anchor_Translate_Spend_Ledger::reserve( -500 ) );
+		$this->assertSame( 0, Anchor_Translate_Spend_Ledger::spent_today() );
+		$this->assertSame( 50, Anchor_Translate_Spend_Ledger::warm_remaining() );
+	}
+
+	public function test_refund_restores_the_bucket_and_never_goes_below_zero() {
+		$bucket = Anchor_Translate_Spend_Ledger::reserve( 60 );
+		Anchor_Translate_Spend_Ledger::refund( 20, $bucket );
+		$this->assertSame( 40, Anchor_Translate_Spend_Ledger::spent_today() );
+
+		Anchor_Translate_Spend_Ledger::refund( -20, $bucket );
+		$this->assertSame( 40, Anchor_Translate_Spend_Ledger::spent_today() );
+
+		Anchor_Translate_Spend_Ledger::refund( 500, $bucket );
+		$this->assertSame( 0, Anchor_Translate_Spend_Ledger::spent_today() );
+	}
+
+	public function test_warm_refund_restores_the_pool_but_cannot_mint_more_than_the_grant() {
+		$this->warm( 50 );
+		$this->cap( 0 );
+		Anchor_Translate_Spend_Ledger::reserve( 30 );
+
+		Anchor_Translate_Spend_Ledger::refund( 10, 'warm' );
+		$this->assertSame( 30, Anchor_Translate_Spend_Ledger::warm_remaining() );
+
+		Anchor_Translate_Spend_Ledger::refund( 500, 'warm' );
+		$this->assertSame( 50, Anchor_Translate_Spend_Ledger::warm_remaining() );
+	}
+
+	public function test_parallel_processes_cannot_exceed_the_cap() {
+		global $wpdb;
+		$wpdb->query( 'DELETE FROM ' . Anchor_Translate_Schema::ledger_table() );
+		$wpdb->query( 'COMMIT' ); // The workers are separate connections.
+
+		$config  = defined( 'WP_TESTS_CONFIG_FILE_PATH' ) ? WP_TESTS_CONFIG_FILE_PATH : ( getenv( 'WP_TESTS_DIR' ) ?: '/tmp/wordpress-tests-lib' ) . '/wp-tests-config.php';
+		$command = [ PHP_BINARY, __DIR__ . '/translate-reserve-worker.php', $config, ANCHOR_TOOLS_PLUGIN_DIR, '20000', '5000' ];
+		$workers = [];
+		for ( $i = 0; $i < 6; $i++ ) {
+			$pipes   = [];
+			$process = proc_open( $command, [ [ 'pipe', 'r' ], [ 'pipe', 'w' ], [ 'pipe', 'w' ] ], $pipes );
+			$this->assertIsResource( $process );
+			$workers[] = [ $process, $pipes ];
+		}
+
+		foreach ( $workers as [ , $pipes ] ) {
+			$this->assertSame( "ready\n", fgets( $pipes[1] ) );
+		}
+		foreach ( $workers as [ , $pipes ] ) {
+			fwrite( $pipes[0], "go\n" );
+		}
+
+		$results = [];
+		foreach ( $workers as [ $process, $pipes ] ) {
+			$results[] = trim( stream_get_contents( $pipes[1] ) );
+			$errors    = stream_get_contents( $pipes[2] );
+			array_map( 'fclose', $pipes );
+			$this->assertSame( 0, proc_close( $process ), $errors );
+		}
+
+		$spent = Anchor_Translate_Spend_Ledger::spent_today();
+		$wpdb->query( 'DELETE FROM ' . Anchor_Translate_Schema::ledger_table() );
+		$wpdb->query( 'COMMIT' );
+
+		$this->assertSame( 4, count( array_keys( $results, gmdate( 'Y-m-d' ), true ) ), implode( ',', $results ) );
+		$this->assertSame( 2, count( array_keys( $results, 'refused', true ) ), implode( ',', $results ) );
+		$this->assertSame( 20000, $spent );
+	}
+}

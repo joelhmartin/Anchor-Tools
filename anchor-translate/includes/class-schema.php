@@ -1,0 +1,130 @@
+<?php
+/**
+ * Anchor Translate — database tables, install and the one-time carry-over of the old budget option.
+ *
+ * Phrases are bought with real money, so they live in a table rather than in transients (an object cache
+ * flush used to delete them), and spend is counted in a table rather than an option (parallel requests
+ * used to overwrite each other's tally and leak past the daily cap).
+ */
+
+if ( ! defined( 'ABSPATH' ) ) exit;
+
+class Anchor_Translate_Schema {
+
+    const VERSION        = '1';
+    const VERSION_OPTION = 'anchor_translate_db_version';
+
+    /** Daily WP-Cron hook for Anchor_Translate_Phrase_Store::prune(). */
+    const CRON_HOOK = 'anchor_translate_prune_phrases';
+
+    /** Option the previous budget class kept its tally in. */
+    const LEGACY_BUDGET_OPTION = 'anchor_translate_budget';
+
+    public static function phrase_table() {
+        global $wpdb;
+        return $wpdb->prefix . 'anchor_translate_phrases';
+    }
+
+    public static function ledger_table() {
+        global $wpdb;
+        return $wpdb->prefix . 'anchor_translate_ledger';
+    }
+
+    /** Run install once, and whenever the schema version moves. One option read on the happy path. */
+    public static function maybe_install() {
+        if ( get_option( self::VERSION_OPTION ) !== self::VERSION ) {
+            self::install();
+        }
+    }
+
+    /**
+     * Safe to run from two requests at once. The version is recorded only after both tables answer and the
+     * old budget is carried over, so a failure retries on the next request.
+     */
+    public static function install() {
+        global $wpdb;
+        $charset = $wpdb->get_charset_collate();
+
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+
+        $ready = self::quietly( static function () use ( $wpdb, $charset ) {
+            $phrases = self::phrase_table();
+            $ledger  = self::ledger_table();
+
+            // The loser of a simultaneous install gets "table exists", which is harmless.
+            dbDelta( "CREATE TABLE {$phrases} (
+                lang varchar(20) NOT NULL,
+                hash char(32) NOT NULL,
+                translation longtext NOT NULL,
+                last_used date NOT NULL,
+                PRIMARY KEY  (lang,hash),
+                KEY last_used (last_used)
+            ) {$charset};" );
+            dbDelta( "CREATE TABLE {$ledger} (
+                bucket varchar(10) NOT NULL,
+                chars bigint(20) unsigned NOT NULL DEFAULT 0,
+                PRIMARY KEY  (bucket)
+            ) {$charset};" );
+
+            return false !== $wpdb->query( "SELECT 1 FROM {$phrases} LIMIT 0" )
+                && false !== $wpdb->query( "SELECT 1 FROM {$ledger} LIMIT 0" );
+        } );
+
+        if ( $ready && self::carry_over_budget() ) {
+            update_option( self::VERSION_OPTION, self::VERSION, false );
+        }
+    }
+
+    /**
+     * Move the warm balance and today's spend into the ledger. INSERT IGNORE makes this happen once: the
+     * first writer creates the rows, and a later or simultaneous one cannot overwrite what has been spent
+     * since. Every request finishes this before it can reserve anything.
+     *
+     * @return bool False when the ledger could not be written (the old option is then kept).
+     */
+    private static function carry_over_budget() {
+        global $wpdb;
+
+        $old = get_option( self::LEGACY_BUDGET_OPTION );
+        if ( ! is_array( $old ) ) {
+            return true;
+        }
+
+        $rows  = [];
+        $today = gmdate( 'Y-m-d' );
+        if ( ( $old['date'] ?? '' ) === $today && (int) ( $old['chars'] ?? 0 ) > 0 ) {
+            $rows[] = $wpdb->prepare( '(%s, %d)', $today, (int) $old['chars'] );
+        }
+        if ( isset( $old['warm'] ) ) {
+            $rows[] = $wpdb->prepare( '(%s, %d)', 'warm', max( 0, (int) $old['warm'] ) );
+        }
+
+        if ( $rows ) {
+            $sql     = 'INSERT IGNORE INTO ' . self::ledger_table() . ' (bucket, chars) VALUES ' . implode( ', ', $rows );
+            $written = self::quietly( static function () use ( $wpdb, $sql ) {
+                return false !== $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL
+            } );
+            if ( ! $written ) {
+                return false;
+            }
+        }
+
+        delete_option( self::LEGACY_BUDGET_OPTION );
+        return true;
+    }
+
+    /**
+     * Run database work without wpdb printing errors into a visitor's page.
+     *
+     * @return mixed Whatever $work returns.
+     */
+    public static function quietly( callable $work ) {
+        global $wpdb;
+        $previous = $wpdb->suppress_errors( true );
+        try {
+            return $work();
+        } finally {
+            $wpdb->suppress_errors( $previous );
+        }
+    }
+}

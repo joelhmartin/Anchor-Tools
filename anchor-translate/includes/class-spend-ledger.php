@@ -62,6 +62,7 @@ class Anchor_Translate_Spend_Ledger {
     /**
      * Give back a reservation that was not billed, to the bucket reserve() named. A day never drops below
      * zero and the warm pool never rises above the grant.
+     * A warm refund that lands after a re-grant adds to the new pool (still capped at the grant): accepted.
      */
     public static function refund( int $chars, string $bucket ): void {
         if ( $chars <= 0 ) {

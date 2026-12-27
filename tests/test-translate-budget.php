@@ -121,13 +121,17 @@ class Test_Translate_Budget extends Anchor_Translate_TestCase {
 		$this->assertSame( 50, Anchor_Translate_Spend_Ledger::warm_remaining() );
 	}
 
-	public function test_parallel_processes_cannot_exceed_the_cap() {
+	/**
+	 * Six separate PHP processes each reserve 5,000 at the same moment.
+	 *
+	 * @return string[] What each one got: the bucket charged, or "refused".
+	 */
+	private function race( int $cap ): array {
 		global $wpdb;
-		$wpdb->query( 'DELETE FROM ' . Anchor_Translate_Schema::ledger_table() );
 		$wpdb->query( 'COMMIT' ); // The workers are separate connections.
 
 		$config  = defined( 'WP_TESTS_CONFIG_FILE_PATH' ) ? WP_TESTS_CONFIG_FILE_PATH : ( getenv( 'WP_TESTS_DIR' ) ?: '/tmp/wordpress-tests-lib' ) . '/wp-tests-config.php';
-		$command = [ PHP_BINARY, __DIR__ . '/translate-reserve-worker.php', $config, ANCHOR_TOOLS_PLUGIN_DIR, '20000', '5000' ];
+		$command = [ PHP_BINARY, __DIR__ . '/translate-reserve-worker.php', $config, ANCHOR_TOOLS_PLUGIN_DIR, (string) $cap, '5000' ];
 		$workers = [];
 		for ( $i = 0; $i < 6; $i++ ) {
 			$pipes   = [];
@@ -150,13 +154,51 @@ class Test_Translate_Budget extends Anchor_Translate_TestCase {
 			array_map( 'fclose', $pipes );
 			$this->assertSame( 0, proc_close( $process ), $errors );
 		}
+		return $results;
+	}
 
-		$spent = Anchor_Translate_Spend_Ledger::spent_today();
+	/** Committed rows outlive the test transaction, so remove them by hand. */
+	private function empty_ledger(): void {
+		global $wpdb;
 		$wpdb->query( 'DELETE FROM ' . Anchor_Translate_Schema::ledger_table() );
 		$wpdb->query( 'COMMIT' );
+	}
 
-		$this->assertSame( 4, count( array_keys( $results, gmdate( 'Y-m-d' ), true ) ), implode( ',', $results ) );
+	private function assert_four_of_six( string $bucket, array $results ): void {
+		$this->assertSame( 4, count( array_keys( $results, $bucket, true ) ), implode( ',', $results ) );
 		$this->assertSame( 2, count( array_keys( $results, 'refused', true ) ), implode( ',', $results ) );
+	}
+
+	public function test_parallel_processes_cannot_exceed_the_cap() {
+		$this->empty_ledger();
+		$results = $this->race( 20000 );
+		$spent   = Anchor_Translate_Spend_Ledger::spent_today();
+		$this->empty_ledger();
+
+		$this->assert_four_of_six( gmdate( 'Y-m-d' ), $results );
 		$this->assertSame( 20000, $spent );
+	}
+
+	public function test_parallel_processes_cannot_overdraw_the_warm_pool() {
+		$this->empty_ledger();
+		$this->warm( 20000 );
+		$results = $this->race( 0 );
+		$left    = Anchor_Translate_Spend_Ledger::warm_remaining();
+		$this->empty_ledger();
+
+		$this->assert_four_of_six( 'warm', $results );
+		$this->assertSame( 0, $left );
+	}
+
+	public function test_refund_goes_to_the_day_that_was_charged() {
+		global $wpdb;
+		$yesterday = gmdate( 'Y-m-d', time() - DAY_IN_SECONDS );
+		$wpdb->insert( Anchor_Translate_Schema::ledger_table(), [ 'bucket' => $yesterday, 'chars' => 500 ] );
+		Anchor_Translate_Spend_Ledger::reserve( 60 );
+
+		Anchor_Translate_Spend_Ledger::refund( 200, $yesterday );
+
+		$this->assertSame( 60, Anchor_Translate_Spend_Ledger::spent_today() );
+		$this->assertSame( '300', $wpdb->get_var( $wpdb->prepare( 'SELECT chars FROM ' . Anchor_Translate_Schema::ledger_table() . ' WHERE bucket = %s', $yesterday ) ) );
 	}
 }

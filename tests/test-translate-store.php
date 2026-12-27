@@ -88,6 +88,137 @@ class Test_Translate_Store extends Anchor_Translate_TestCase {
 		);
 	}
 
+	/** Make every write to the phrase table fail for good; returns a counter of the attempts. */
+	private function break_writes(): stdClass {
+		$attempts        = new stdClass();
+		$attempts->count = 0;
+		add_filter( 'query', static function ( $query ) use ( $attempts ) {
+			if ( 0 !== strpos( $query, 'REPLACE INTO' ) ) {
+				return $query;
+			}
+			++$attempts->count;
+			return str_replace( 'anchor_translate_', 'anchor_missing_', $query );
+		} );
+		return $attempts;
+	}
+
+	private function many( string $prefix ): array {
+		$map = [];
+		for ( $i = 0; $i < 501; $i++ ) {
+			$map[ "$prefix $i" ] = "Frase $i";
+		}
+		return $map;
+	}
+
+	public function test_put_reports_nothing_when_everything_is_stored() {
+		$this->assertSame( [], Anchor_Translate_Phrase_Store::put_many( [ 'Hello' => 'Hola', '123' => 'uno' ], 'es' ) );
+		$this->assertSame( [], Anchor_Translate_Phrase_Store::put_many( [], 'es' ) );
+	}
+
+	public function test_empty_or_non_string_translations_are_reported_as_not_stored() {
+		$this->assertSame(
+			[ '123', 'Null', 'Number' ],
+			Anchor_Translate_Phrase_Store::put_many( [ '123' => '', 'Null' => null, 'Number' => 5, 'Good' => 'Bueno' ], 'es' )
+		);
+	}
+
+	public function test_a_lasting_write_failure_reports_every_text_after_one_attempt() {
+		$attempts = $this->break_writes();
+		$map      = $this->many( 'Plain' );
+
+		$this->assertSame( array_keys( $map ), Anchor_Translate_Phrase_Store::put_many( $map, 'es' ) );
+		$this->assertSame( 1, $attempts->count, 'No row-by-row retry and no further chunks.' );
+	}
+
+	public function test_a_missing_table_is_not_retried_row_by_row_for_non_ascii_text() {
+		global $wpdb;
+		$break = static function ( $query ) {
+			return str_replace( 'anchor_translate_', 'anchor_missing_', $query );
+		};
+		add_filter( 'query', $break );
+		$map    = $this->many( 'Café' );
+		$before = $wpdb->num_queries;
+
+		$this->assertCount( 501, Anchor_Translate_Phrase_Store::put_many( $map, 'es' ) );
+		$this->assertLessThan( 10, $wpdb->num_queries - $before );
+	}
+
+	public function test_storage_failures_are_logged_as_counts_only() {
+		$settings          = (array) get_option( Anchor_Schema_Admin::OPTION_KEY, [] );
+		$settings['debug'] = 1;
+		update_option( Anchor_Schema_Admin::OPTION_KEY, $settings, false );
+		$this->break_writes();
+		$log      = tempnam( sys_get_temp_dir(), 'atlog' );
+		$previous = ini_set( 'error_log', $log ); // phpcs:ignore WordPress.PHP.IniSet
+
+		Anchor_Translate_Phrase_Store::put_many( [ 'Secret words' => 'Palabras secretas' ], 'es' );
+
+		ini_set( 'error_log', (string) $previous ); // phpcs:ignore WordPress.PHP.IniSet
+		$written = file_get_contents( $log );
+		unlink( $log );
+		$this->assertStringContainsString( 'translate:phrases-not-stored', $written );
+		$this->assertStringContainsString( '{"count":1}', $written );
+		$this->assertStringNotContainsString( 'ecret', $written );
+	}
+
+	/**
+	 * Rebuild the phrase table as a site with a latin1 default would, store and read back non-Latin text.
+	 *
+	 * @param bool $latin1_connection True for DB_CHARSET = latin1; false when only the default for new tables
+	 *                                is latin1 and the connection is utf8mb4.
+	 */
+	private function assert_round_trip_on_a_latin1_site( bool $latin1_connection ): void {
+		global $wpdb;
+		$charset = $wpdb->charset;
+		$collate = $wpdb->collate;
+		$drop    = 'DROP TABLE IF EXISTS ' . Anchor_Translate_Schema::phrase_table();
+
+		if ( $latin1_connection ) {
+			$wpdb->set_charset( $wpdb->dbh, 'latin1', 'latin1_swedish_ci' );
+		}
+		$wpdb->charset = 'latin1';
+		$wpdb->collate = '';
+		$wpdb->query( $drop ); // phpcs:ignore WordPress.DB
+		$this->forget_table_charsets();
+
+		try {
+			Anchor_Translate_Schema::install();
+			if ( ! $latin1_connection ) {
+				$wpdb->charset = $charset;
+				$wpdb->collate = $collate;
+			}
+			$map = [ 'مرحبا' => 'أهلاً', '你好' => '您好', 'Smile 😀' => 'Sonríe 😀' ];
+
+			$this->assertSame( [], Anchor_Translate_Phrase_Store::put_many( $map, 'ar' ) );
+			$this->assertEquals( $map, Anchor_Translate_Phrase_Store::get_many( array_keys( $map ), 'ar' ) );
+		} finally {
+			$wpdb->charset = $charset;
+			$wpdb->collate = $collate;
+			$wpdb->set_charset( $wpdb->dbh );
+			$wpdb->query( $drop ); // phpcs:ignore WordPress.DB
+			$this->forget_table_charsets();
+			Anchor_Translate_Schema::install();
+		}
+	}
+
+	public function test_non_latin_text_is_stored_when_new_tables_default_to_latin1() {
+		$this->assert_round_trip_on_a_latin1_site( false );
+	}
+
+	public function test_non_latin_text_is_stored_over_a_latin1_connection() {
+		$this->assert_round_trip_on_a_latin1_site( true );
+	}
+
+	/** wpdb caches each table's charset; a table rebuilt under another charset must be read again. */
+	private function forget_table_charsets(): void {
+		global $wpdb;
+		foreach ( [ 'table_charset', 'col_meta' ] as $name ) {
+			$property = new ReflectionProperty( 'wpdb', $name );
+			$property->setAccessible( true );
+			$property->setValue( $wpdb, [] );
+		}
+	}
+
 	public function test_database_errors_read_as_not_found_and_print_nothing() {
 		global $wpdb;
 		Anchor_Translate_Phrase_Store::put_many( [ 'Hello' => 'Hola' ], 'es' );
@@ -165,11 +296,17 @@ class Test_Translate_Store extends Anchor_Translate_TestCase {
 			return 0 === strpos( $query, 'INSERT IGNORE' ) ? 'SELECT broken FROM nowhere' : $query;
 		};
 		add_filter( 'query', $break );
-		Anchor_Translate_Schema::maybe_install();
+		$this->assertFalse( Anchor_Translate_Schema::maybe_install(), 'Not ready: the caller must not spend.' );
 		remove_filter( 'query', $break );
 
 		$this->assertNotFalse( get_option( 'anchor_translate_budget' ) );
 		$this->assertFalse( get_option( Anchor_Translate_Schema::VERSION_OPTION ) );
+
+		$this->assertTrue( Anchor_Translate_Schema::maybe_install() );
+		$this->assertSame( 700, Anchor_Translate_Spend_Ledger::spent_today() );
+		$this->assertSame( 5000, Anchor_Translate_Spend_Ledger::warm_remaining() );
+		$this->assertFalse( get_option( 'anchor_translate_budget' ) );
+		$this->assertTrue( Anchor_Translate_Schema::maybe_install() );
 	}
 
 	public function test_installed_schema_costs_no_extra_queries() {

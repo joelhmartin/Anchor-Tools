@@ -163,6 +163,7 @@ delete_option( 'anchor_translate_options' );
 delete_option( 'anchor_translate_db_version' );
 delete_option( 'anchor_translate_budget' );
 delete_option( 'anchor_translate_rewrite_version' );
+delete_option( 'anchor_translate_global_version' );
 
 wp_clear_scheduled_hook( 'anchor_translate_prune_phrases' );
 

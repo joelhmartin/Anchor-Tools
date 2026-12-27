@@ -30,18 +30,23 @@ class Anchor_Translate_Schema {
         return $wpdb->prefix . 'anchor_translate_ledger';
     }
 
-    /** Run install once, and whenever the schema version moves. One option read on the happy path. */
-    public static function maybe_install() {
-        if ( get_option( self::VERSION_OPTION ) !== self::VERSION ) {
-            self::install();
-        }
+    /**
+     * Run install once, and whenever the schema version moves. One option read on the happy path.
+     *
+     * @return bool Ready. When false the caller MUST NOT reserve or spend: today's old spend may not be in
+     *              the ledger yet, and a row created now would make the retry ignore it.
+     */
+    public static function maybe_install(): bool {
+        return get_option( self::VERSION_OPTION ) === self::VERSION || self::install();
     }
 
     /**
      * Safe to run from two requests at once. The version is recorded only after both tables answer and the
      * old budget is carried over, so a failure retries on the next request.
+     *
+     * @return bool As maybe_install().
      */
-    public static function install() {
+    public static function install(): bool {
         global $wpdb;
         $charset = $wpdb->get_charset_collate();
 
@@ -51,6 +56,7 @@ class Anchor_Translate_Schema {
             $phrases = self::phrase_table();
             $ledger  = self::ledger_table();
 
+            // Phrases are utf8mb4 whatever the site's default: on a latin1 table wpdb refuses Arabic or Chinese.
             // The loser of a simultaneous install gets "table exists", which is harmless.
             dbDelta( "CREATE TABLE {$phrases} (
                 lang varchar(20) NOT NULL,
@@ -59,7 +65,7 @@ class Anchor_Translate_Schema {
                 last_used date NOT NULL,
                 PRIMARY KEY  (lang,hash),
                 KEY last_used (last_used)
-            ) {$charset};" );
+            ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" );
             dbDelta( "CREATE TABLE {$ledger} (
                 bucket varchar(10) NOT NULL,
                 chars bigint(20) unsigned NOT NULL DEFAULT 0,
@@ -70,15 +76,18 @@ class Anchor_Translate_Schema {
                 && false !== $wpdb->query( "SELECT 1 FROM {$ledger} LIMIT 0" );
         } );
 
-        if ( $ready && self::carry_over_budget() ) {
+        $ready = $ready && self::carry_over_budget();
+        if ( $ready ) {
             update_option( self::VERSION_OPTION, self::VERSION, false );
         }
+        return $ready;
     }
 
     /**
      * Move the warm balance and today's spend into the ledger. INSERT IGNORE makes this happen once: the
      * first writer creates the rows, and a later or simultaneous one cannot overwrite what has been spent
-     * since. Every request finishes this before it can reserve anything.
+     * since. So nothing may be reserved until this has succeeded (maybe_install() returns false until then):
+     * a row for today created first would make the retry skip the old figure.
      *
      * @return bool False when the ledger could not be written (the old option is then kept).
      */

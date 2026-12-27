@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<html lang="en-US"><head><title>App</title></head>
+<body>
+<div x-data="{ open: false, items: ['a','b'] }" @click.away="open = false" :class="{ 'is-open': open }">
+  <button type=button @click="open = !open" :aria-expanded="open">Menu</button>
+  <ul x-show="open" x-transition><template x-for="item in items"><li x-text="item">placeholder</li></template></ul>
+  <p v-if="count > 1 && ready">Ready when you are</p>
+</div>
+</body></html>

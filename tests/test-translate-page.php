@@ -1,0 +1,295 @@
+<?php
+/**
+ * Translate: a whole page in place. What is not deliberately translated keeps its bytes.
+ *
+ * @package Anchor\Translate\Tests
+ */
+
+class Test_Translate_Page extends Anchor_Translate_TestCase {
+
+	public function set_up() {
+		parent::set_up();
+		$this->use_real_tables();
+		delete_option( Anchor_Translate_Phrase_Buyer::BREAKER_OPTION );
+		remove_all_filters( 'anchor_translate_daily_character_limit' );
+		add_filter( 'anchor_translate_daily_character_limit', static function () {
+			return 10000000;
+		} );
+		$_SERVER['REQUEST_URI'] = '/about/';
+	}
+
+	private function identity(): void {
+		$this->stub_google( static function ( $text ) {
+			return $text;
+		} );
+	}
+
+	private function upper(): void {
+		$this->stub_google( static function ( $text ) {
+			return preg_replace_callback( '/(<[^>]*>)|(&\w+;)|([^<&]+)/u', static function ( $m ) {
+				return isset( $m[3] ) ? mb_strtoupper( $m[3] ) : $m[0];
+			}, $text );
+		} );
+	}
+
+	private function translator( array $options = [] ): Anchor_Translate_Page_Translator {
+		$options += [
+			'default_language'  => 'en',
+			'languages'         => "en:English\nes:Español\nar:Arabic\nar-EG:Arabic\nhe:Hebrew\nfa:Persian\nur:Urdu",
+			'exclude_selectors' => '',
+			'preserve_phrases'  => '',
+		];
+		return new Anchor_Translate_Page_Translator( new Anchor_Translate_Language( $options ), new Anchor_Translate_Phrase_Buyer( 'en' ), $options );
+	}
+
+	private function fixture( string $name ): string {
+		return file_get_contents( __DIR__ . '/fixtures/translate/' . $name . '.html' );
+	}
+
+	private function assert_only_lang_changes( string $html ): void {
+		$this->identity();
+		$result = $this->translator()->translate( $html, 'es', false );
+		$this->assertSame( str_replace( '<html lang="en-US"', '<html lang="es"', $html ), $result['html'] );
+		$this->assertSame( 0, $result['missing'] );
+		$this->assertFalse( $result['blocked'] );
+		$this->assertNotEmpty( $this->google_calls(), 'The page must really have gone through translation.' );
+	}
+
+	public function damage(): array {
+		$names = [ 'conditional-comment', 'commented-script', 'alpine', 'svg', 'json-ld', 'utf8-before-charset', 'divi', 'woocommerce' ];
+		return array_combine( $names, array_map( static function ( $name ) {
+			return [ $name ];
+		}, $names ) );
+	}
+
+	/** @dataProvider damage */
+	public function test_identity_translation_leaves_every_byte( string $name ) {
+		$this->assert_only_lang_changes( $this->fixture( $name ) );
+	}
+
+	/** @dataProvider damage */
+	public function test_translating_never_touches_code( string $name ) {
+		$this->upper();
+		$html = $this->fixture( $name );
+		$out  = $this->translator()->translate( $html, 'es', false )['html'];
+		preg_match_all( '#<!--.*?-->|<script\b.*?</script>|<style\b.*?</style>|<svg\b.*?</svg>#s', $html, $blocks );
+		foreach ( $blocks[0] as $block ) {
+			$this->assertStringContainsString( $block, $out );
+		}
+		$this->assertNotSame( $html, $out );
+	}
+
+	public function test_a_three_megabyte_inline_script() {
+		$script = '<script>var data = "' . str_repeat( '<p>x</p> ', 350000 ) . '";</script>';
+		$this->assertGreaterThan( 3000000, strlen( $script ) );
+		$this->assert_only_lang_changes( '<html lang="en-US"><body><p>Before</p>' . $script . '<p>After</p></body></html>' );
+	}
+
+	public function test_block_text_and_attributes_are_translated() {
+		$this->upper();
+		$out = $this->translator()->translate( $this->fixture( 'coverage' ), 'es', false )['html'];
+
+		foreach ( [
+			'<html lang="es">',
+			'<title>PAGE TITLE</title>',
+			'<meta name="description" content="META DESCRIPTION">',
+			'<meta property="og:title" content="SOCIAL TITLE">',
+			'<meta property="og:description" content="SOCIAL DESCRIPTION">',
+			'<meta name="twitter:title" content="BIRD TITLE">',
+			'<meta name="twitter:description" content="BIRD DESCRIPTION">',
+			'<h1>BLOCK HEADING</h1>',
+			'<p title="PARA TITLE">CALL <strong title="STRONG TITLE">TODAY</strong> FOR A <a href="https://other.example.net/" aria-label="LINK LABEL">FREE VISIT</a>.</p>',
+			'alt="PICTURE WORDS" title="PICTURE TITLE"',
+			'placeholder="SEARCH WORDS" value="typed stays"',
+			'<input type="submit" value="SEND NOW">',
+			'<input type="button" name="b" value="PUSH ME">',
+			'<input type="reset" value="START OVER">',
+			'alt="GO IMAGE"',
+			'value="button stays">PRESS HERE</button>',
+			'<textarea placeholder="AREA HINT">textarea stays</textarea>',
+			'title="MAP TITLE">fallback stays</iframe>',
+			'aria-label="PICK LABEL"',
+			'<option value="">CHOOSE ONE</option>',
+			'<option value="Red apples">  RED   APPLES </option>',
+			'<option value="g">GREEN PEARS</option>',
+			'<p>BEFORE <span class="skiptranslate">skip stays</span> AFTER WORDS</p>',
+			'<div data-class="my-widget" data-id="legal">DATA ATTRIBUTES TRANSLATE</div>',
+			'<p>TAIL PARAGRAPH</p>',
+		] as $expected ) {
+			$this->assertStringContainsString( $expected, $out );
+		}
+
+		foreach ( [
+			'content="leave keywords"',
+			'<meta property="og:url" content="http://example.org/about/">',
+			'<link rel="canonical" href="http://example.org/about/">',
+			'<link rel="alternate" hreflang="en" href="http://example.org/about/">',
+			'content:"style stays"',
+			'var x = "script stays";',
+			'value="hidden stays"',
+			'value="mail stays"',
+			'<input type="submit" name="action" value="keep submit">',
+			'<code title="code title">code stays</code>',
+			'<pre>pre stays</pre>',
+			'<noscript><p>noscript stays</p></noscript>',
+			'<svg aria-label="svg stays"><title>svg title stays</title><text>svg text stays</text></svg>',
+			'<div class="box notranslate" title="nt title"><p>class stays</p><img alt="nt alt" src="x.png"><div>deeper stays</div>still stays</div>',
+			'<p translate="no" aria-label="tn label">attr stays</p>',
+		] as $expected ) {
+			$this->assertStringContainsString( $expected, $out );
+		}
+
+		$this->assertCount( 1, $this->google_calls(), 'One provider call per page.' );
+		$sent = wp_json_encode( $this->google_calls() );
+		foreach ( [ 'style', 'script', 'typed', 'hidden', 'mail', 'button', 'textarea', 'fallback', 'code', 'pre', 'noscript', 'svg title', 'svg text', 'svg', 'class', 'deeper', 'still', 'skip', 'attr' ] as $word ) {
+			$this->assertStringNotContainsString( $word . ' stays', $sent, 'Nothing excluded is sent.' );
+		}
+		$this->assertStringNotContainsString( 'keep submit', $sent );
+		$this->assertStringNotContainsString( 'nt alt', $sent );
+		$this->assertStringNotContainsString( 'tn label', $sent );
+	}
+
+	public function test_exclude_selectors_match_class_and_id_only() {
+		$this->upper();
+		$out = $this->translator( [ 'exclude_selectors' => ".my-widget\r\n#legal" ] )->translate( $this->fixture( 'coverage' ), 'es', false )['html'];
+		$this->assertStringContainsString( '<div class="my-widget"><input type="submit" value="widget stays"><br><p>widget text stays</p></div>', $out );
+		$this->assertStringContainsString( '<div id="legal"><select><option>legal stays</option></select></div>', $out );
+		$this->assertStringContainsString( '>DATA ATTRIBUTES TRANSLATE</div>', $out );
+		$this->assertStringContainsString( '<p>TAIL PARAGRAPH</p>', $out );
+	}
+
+	public function test_preserved_phrases() {
+		$this->upper();
+		$out = $this->translator( [ 'preserve_phrases' => "Acme Widget\n" ] )->translate( $this->fixture( 'coverage' ), 'es', false )['html'];
+		$this->assertStringContainsString( '<p>USE Acme Widget DAILY</p>', $out );
+	}
+
+	public function rtl(): array {
+		return [ [ 'ar', true ], [ 'ar-EG', true ], [ 'he', true ], [ 'fa', true ], [ 'ur', true ], [ 'es', false ] ];
+	}
+
+	/** @dataProvider rtl */
+	public function test_document_direction( string $lang, bool $rtl ) {
+		$this->identity();
+		$out = $this->translator()->translate( '<html><head></head><body></body></html>', $lang, false )['html'];
+		$this->assertStringContainsString( 'lang="' . $lang . '"', $out );
+		$this->assertSame( $rtl, false !== strpos( $out, 'dir="rtl"' ) );
+	}
+
+	public function excluded_shapes(): array {
+		return [
+			'same name nested'     => [ '<div class="notranslate"><div>a b</div>c d</div><p>e f</p>', '<div class="notranslate"><div>a b</div>c d</div><p>E F</p>' ],
+			'void inside'          => [ '<div translate="no"><br><img src="x"><input>a b</div><p>e f</p>', '<div translate="no"><br><img src="x"><input>a b</div><p>E F</p>' ],
+			'void excluded'        => [ '<img class="notranslate" alt="a b"><p>e f</p>', '<img class="notranslate" alt="a b"><p>E F</p>' ],
+			'self-closing svg'     => [ '<svg class="notranslate"><g/><path /></svg><p>e f</p>', '<svg class="notranslate"><g/><path /></svg><p>E F</p>' ],
+			'svg self-closing title' => [ '<svg><title/><style/></svg><p>e f</p>', '<svg><title/><style/></svg><p>E F</p>' ],
+			'parent closes it'     => [ '<div><span class="notranslate">a b</div><p>e f</p>', '<div><span class="notranslate">a b</div><p>E F</p>' ],
+			'next list item'       => [ '<ul><li class="notranslate">a b<li>e f</ul>', '<ul><li class="notranslate">a b<li>E F</ul>' ],
+			'paragraph ends'       => [ '<p class="notranslate">a b<div>e f</div>', '<p class="notranslate">a b<div>E F</div>' ],
+			'never closed'         => [ '<p>e f</p><div class="notranslate">a b</span><p>c d</p>', '<p>E F</p><div class="notranslate">a b</span><p>c d</p>' ],
+			'stray inline closer'  => [ '<span class="notranslate"><div></span>a b</div></span><p>e f</p>', '<span class="notranslate"><div></span>a b</div></span><p>E F</p>' ],
+		];
+	}
+
+	/** @dataProvider excluded_shapes */
+	public function test_excluded_elements_end_where_the_browser_ends_them( string $html, string $expected ) {
+		$this->upper();
+		$this->assertSame( $expected, $this->translator()->translate_fragment( $html, 'es', false ) );
+	}
+
+	public function test_attributes_and_skipped_content_inside_a_sentence() {
+		$this->upper();
+		$html = '<p>Press <kbd>Ctrl</kbd> <img src="i.png" alt="the key"> or <code><a href="/x/">run</a></code> now <!-- note --> please</p>';
+		$this->assertSame(
+			'<p>PRESS <kbd>Ctrl</kbd> <img src="i.png" alt="THE KEY"> OR <code><a href="/es/x/">run</a></code> NOW <!-- note --> PLEASE</p>',
+			$this->translator()->translate_fragment( $html, 'es', false )
+		);
+	}
+
+	public function test_a_comment_inside_a_sentence_is_never_edited() {
+		$this->upper();
+		$this->assertSame(
+			'<p>SEE <!-- <a href="/x/">old</a> --> <a href="/es/x/">THIS</a> NOW</p>',
+			$this->translator()->translate_fragment( '<p>See <!-- <a href="/x/">old</a> --> <a href="/x/">this</a> now</p>', 'es', false )
+		);
+	}
+
+	public function test_entities_survive_an_identity_translation() {
+		$this->identity();
+		$html = '<p title="A &amp; B &hellip;">Fish &amp; chips &#8211; &quot;good&quot;&nbsp;value</p><select><option>Salt &amp; pepper</option></select>';
+		$this->assertSame( $html, $this->translator()->translate_fragment( $html, 'es', false ) );
+	}
+
+	public function test_translations_cannot_add_markup() {
+		$this->stub_google( static function () {
+			return '"><script>x()</script>';
+		} );
+		$out = $this->translator()->translate_fragment( '<title>a b</title><p title="c d">e f</p><select><option>g h</option></select>', 'es', false );
+		$this->assertStringNotContainsString( '<script', $out );
+		$this->assertStringContainsString( '<option value="g h">', $out );
+	}
+
+	public function truncated(): array {
+		return [
+			'in a tag'       => [ '<p>a b</p><div class="x', '<p>A B</p><div class="x' ],
+			'in a script'    => [ '<p>a b</p><script>var a = "<p>c d</p>";', '<p>A B</p><script>var a = "<p>c d</p>";' ],
+			'in a comment'   => [ '<p>a b</p><!-- <p>c d</p>', '<p>A B</p><!-- <p>c d</p>' ],
+			'open ends'      => [ '<div><p>a b <em>c d', '<div><p>A B <em>C D' ],
+		];
+	}
+
+	/** @dataProvider truncated */
+	public function test_truncated_documents_keep_their_tail( string $html, string $expected ) {
+		$this->upper();
+		$this->assertSame( $expected, $this->translator()->translate_fragment( $html, 'es', false ) );
+	}
+
+	public function test_nothing_usable_returns_the_original() {
+		$this->upper();
+		foreach ( [ '', '<', "\xff\xfe<p>\xe9</p>", '<!-- only -->' ] as $html ) {
+			$this->assertSame( $html, $this->translator()->translate_fragment( $html, 'es', false ) );
+		}
+		$this->assertSame( 'A &lt; B', $this->translator()->translate_fragment( 'a < b', 'es', false ) );
+		$this->assertSame( '<p>a</p>', $this->translator()->translate_fragment( '<p>a</p>', 'zz', false ) );
+	}
+
+	public function test_cache_only_reports_missing_and_buys_nothing() {
+		$this->upper();
+		$result = $this->translator()->translate( '<html><body><p title="c d">a b</p></body></html>', 'es', true );
+		$this->assertSame( '<html lang="es"><body><p title="c d">a b</p></body></html>', $result['html'] );
+		$this->assertSame( 2, $result['missing'] );
+		$this->assertFalse( $result['blocked'] );
+		$this->assertSame( [], $this->google_calls() );
+	}
+
+	public function test_a_blocked_page_keeps_english_and_says_so() {
+		$this->upper();
+		remove_all_filters( 'anchor_translate_daily_character_limit' );
+		add_filter( 'anchor_translate_daily_character_limit', '__return_zero' );
+		$options = get_option( Anchor_Schema_Admin::OPTION_KEY );
+		unset( $options['google_api_key'] );
+		update_option( Anchor_Schema_Admin::OPTION_KEY, $options, false );
+		$result = $this->translator()->translate( '<html><body><p>a b</p></body></html>', 'es', false );
+		$this->assertSame( '<html lang="es"><body><p>a b</p></body></html>', $result['html'] );
+		$this->assertTrue( $result['blocked'] );
+		$this->assertSame( 1, $result['missing'] );
+	}
+
+	public function test_three_thousand_rows_are_fast() {
+		$html = '<html><body>';
+		for ( $i = 0; $i < 3000; $i++ ) {
+			$html .= '<div class="row"><a href="/item/' . $i . '/" title="Open item">Item <b>number</b> ' . $i . '</a></div>';
+		}
+		$html .= '</body></html>';
+		$this->upper();
+		$this->translator()->translate( $html, 'es', false );
+
+		$start  = microtime( true );
+		$result = $this->translator()->translate( $html, 'es', false );
+		$took   = microtime( true ) - $start;
+		fwrite( STDERR, sprintf( "3000 rows: %.3fs\n", $took ) );
+		$this->assertSame( 0, $result['missing'] );
+		$this->assertStringContainsString( '<a href="/es/item/2999/" title="OPEN ITEM">ITEM <b>NUMBER</b> 2999</a>', $result['html'] );
+		$this->assertLessThan( 0.5, $took );
+	}
+}

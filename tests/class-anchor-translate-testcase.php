@@ -21,7 +21,7 @@ abstract class Anchor_Translate_TestCase extends WP_UnitTestCase {
 		$this->google_calls  = [];
 
 		$dir = ANCHOR_TOOLS_PLUGIN_DIR . 'anchor-translate/includes/';
-		foreach ( [ 'budget', 'google-provider', 'language', 'shortcode', 'response-translator', 'request', 'schema', 'phrase-store', 'spend-ledger', 'segment', 'phrase-buyer' ] as $name ) {
+		foreach ( [ 'budget', 'google-provider', 'language', 'shortcode', 'response-translator', 'request', 'schema', 'phrase-store', 'spend-ledger', 'segment', 'phrase-buyer', 'page-translator' ] as $name ) {
 			require_once $dir . 'class-' . $name . '.php';
 		}
 	}

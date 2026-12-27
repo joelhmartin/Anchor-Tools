@@ -5,6 +5,8 @@
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
+require_once __DIR__ . '/class-request.php';
+
 class Anchor_Translate_Language {
 
     const QUERY_VAR_LANG = 'anchor_translate_lang';
@@ -173,25 +175,6 @@ class Anchor_Translate_Language {
     }
 
     /**
-     * Drop attribution-only args from a raw query string, returning '' when
-     * nothing survives (so callers can omit the '?' entirely).
-     */
-    public static function filter_query_string( $query ) {
-        $query = (string) $query;
-        if ( $query === '' ) {
-            return '';
-        }
-
-        parse_str( $query, $params );
-        foreach ( self::TRACKING_PARAMS as $drop ) {
-            unset( $params[ $drop ] );
-        }
-        unset( $params[ self::QUERY_VAR_LANG ], $params[ self::QUERY_VAR_PATH ] );
-
-        return empty( $params ) ? '' : http_build_query( $params );
-    }
-
-    /**
      * The ONLY query args allowed to survive into a canonical or hreflang.
      *
      * Canonicals use an allowlist, not the tracking denylist, because anything
@@ -235,93 +218,156 @@ class Anchor_Translate_Language {
         return $this->localize_url( $this->get_source_url_for_current_request(), $lang ?: $this->get_current() );
     }
 
-    public function localize_url( $url, $lang ) {
+    /**
+     * The same page under another language.
+     *
+     * With $base (the URL of the page the link is on) this is for links: relative URLs are resolved against it
+     * and the result is root-relative. Without it the result is absolute.
+     *
+     * Anything that is not a page of this site comes back exactly as given: other schemes and hosts, paths
+     * outside WordPress, WordPress's own endpoints, files, template placeholders. Query and fragment bytes are
+     * kept, apart from tracking args.
+     */
+    public function localize_url( $url, $lang, $base = '' ) {
         $lang = sanitize_text_field( (string) $lang );
-        if ( ! $this->is_enabled( $lang ) ) {
+        $link = trim( (string) $url, " \t\n\r\f" );
+        if ( ! $this->is_enabled( $lang ) || '' === $link || false !== strpos( '#%[$<', $link[0] )
+            || false !== strpbrk( $link, "\\{}\t\n\r" )
+            || ( preg_match( '#^[a-z][a-z0-9+.\-]*:#i', $link ) && ! preg_match( '#^https?://#i', $link ) ) ) {
             return $url;
         }
 
-        $home = trailingslashit( home_url( '/' ) );
-        if ( ! $this->is_internal_url( $url ) ) {
+        $home   = wp_parse_url( home_url( '/' ) );
+        $target = self::split_url( $link );
+        $path   = self::resolve_path( $target, self::split_url( (string) $base ), $home );
+        if ( null === $path ) {
+            return $url;
+        }
+        // A query on the current page keeps that page's path exactly.
+        $as_is = null === $target['authority'] && '' === $target['path'];
+        $path  = $this->prefix_path( $path, $lang, rtrim( $home['path'] ?? '', '/' ) . '/', $as_is );
+        if ( null === $path ) {
             return $url;
         }
 
-        if ( $this->is_front_page_url( $url ) ) {
-            $localized = $this->is_default( $lang )
-                ? $home
-                : trailingslashit( $home . $lang );
+        $origin = '' === (string) $base
+            ? $home['scheme'] . '://' . $home['host'] . ( isset( $home['port'] ) ? ':' . $home['port'] : '' )
+            : '';
+        return $origin . $path . self::without_tracking( $target['query'] ) . $target['fragment'];
+    }
 
-            $parts = wp_parse_url( $url );
-            $query = self::filter_query_string( $parts['query'] ?? '' );
-            if ( $query !== '' ) {
-                $localized .= '?' . $query;
+    /** @return array{scheme:string, authority:?string, path:string, query:string, fragment:string} */
+    private static function split_url( string $url ): array {
+        preg_match( '~^(?:(https?):)?(?://([^/?#]*))?([^?#]*)(\?[^#]*)?(#.*)?$~is', $url, $m, PREG_UNMATCHED_AS_NULL );
+        return [
+            'scheme'    => strtolower( $m[1] ?? '' ),
+            'authority' => $m[2] ?? null, // Null when there is no "//".
+            'path'      => $m[3] ?? '',
+            'query'     => $m[4] ?? '',
+            'fragment'  => $m[5] ?? '',
+        ];
+    }
+
+    /** Host and port must both match. The default ports of http and https count as one. */
+    private static function is_this_site( string $authority, array $home ): bool {
+        if ( ! preg_match( '#^(\[[^\]]*\]|[^:@\[\]]*)(?::(\d*))?$#', $authority, $m ) ) {
+            return false; // Includes anything with a user name.
+        }
+        $port = static function ( $number ) {
+            return in_array( (int) $number, [ 0, 80, 443 ], true ) ? 0 : (int) $number;
+        };
+        return 0 === strcasecmp( $m[1], (string) ( $home['host'] ?? '' ) ) && $port( $m[2] ?? 0 ) === $port( $home['port'] ?? 0 );
+    }
+
+    /** @return string|null Absolute path on this site, or null when the link leads elsewhere. */
+    private static function resolve_path( array $target, array $base, array $home ): ?string {
+        $path = $target['path'];
+        if ( null !== $target['authority'] ) {
+            if ( ! self::is_this_site( $target['authority'], $home ) ) {
+                return null;
             }
-            if ( ! empty( $parts['fragment'] ) ) {
-                $localized .= '#' . $parts['fragment'];
+            $path = '' === $path ? '/' : $path;
+        } elseif ( '/' !== substr( $path, 0, 1 ) ) {
+            if ( null !== $base['authority'] && ! self::is_this_site( $base['authority'], $home ) ) {
+                return null;
             }
+            $from = '' !== $base['path'] ? $base['path'] : ( $home['path'] ?? '/' );
+            if ( '' === $path ) {
+                return $from;
+            }
+            $path = substr( $from, 0, (int) strrpos( $from, '/' ) ) . '/' . $path;
+        }
+        return false === strpos( $path, '/.' ) ? $path : self::remove_dot_segments( $path );
+    }
 
-            return $localized;
+    private static function remove_dot_segments( string $path ): string {
+        $out   = [];
+        $parts = explode( '/', substr( $path, 1 ) );
+        $last  = count( $parts ) - 1;
+        foreach ( $parts as $i => $part ) {
+            if ( '.' !== $part && '..' !== $part ) {
+                $out[] = $part;
+                continue;
+            }
+            if ( '..' === $part ) {
+                array_pop( $out );
+            }
+            if ( $i === $last ) {
+                $out[] = '';
+            }
+        }
+        return '/' . implode( '/', $out );
+    }
+
+    /** Swap or add the language prefix. Null for a path that is not a page of this WordPress. */
+    private function prefix_path( string $path, string $lang, string $home_path, bool $as_is ): ?string {
+        if ( $path . '/' === $home_path ) {
+            $path = $home_path;
+        }
+        if ( 0 !== strpos( $path, $home_path ) ) {
+            return null;
         }
 
-        $parts = wp_parse_url( $url );
-        $path  = isset( $parts['path'] ) ? ltrim( (string) $parts['path'], '/' ) : '';
-        $home_parts = wp_parse_url( $home );
-        $home_path  = isset( $home_parts['path'] ) ? ltrim( (string) $home_parts['path'], '/' ) : '';
-
-        if ( $home_path && strpos( $path, $home_path ) === 0 ) {
-            $path = ltrim( substr( $path, strlen( $home_path ) ), '/' );
+        $rest  = ltrim( (string) substr( $path, strlen( $home_path ) ), '/' );
+        $parts = explode( '/', $rest, 2 );
+        if ( $this->is_enabled( $parts[0] ) ) {
+            $rest = ltrim( $parts[1] ?? '', '/' );
+        }
+        if ( preg_match( Anchor_Translate_Request::RESERVED_PATH, $rest ) ) {
+            return null;
         }
 
-        $segments = $path === '' ? [] : explode( '/', $path );
-        if ( ! empty( $segments ) && $this->is_enabled( $segments[0] ) ) {
-            array_shift( $segments );
+        $structure = (string) get_option( 'permalink_structure' );
+        $file      = preg_match( '#\.([a-z0-9]*[a-z][a-z0-9]*)$#i', $rest, $extension );
+        if ( $file && ! ( preg_match( '#^html?$#i', $extension[1] ) && preg_match( '#\.html?$#i', $structure ) ) ) {
+            return null;
+        }
+        if ( ! $file && ! $as_is && '' !== $rest && '' !== $structure ) {
+            $rest = rtrim( $rest, '/' ) . ( '/' === substr( $structure, -1 ) ? '/' : '' );
         }
 
-        if ( ! $this->is_default( $lang ) ) {
-            array_unshift( $segments, $lang );
-        }
+        return $home_path . ( $this->is_default( $lang ) ? '' : $lang . '/' ) . $rest;
+    }
 
-        $localized = $home . implode( '/', array_filter( $segments, 'strlen' ) );
-        $localized = trailingslashit( $localized );
-
-        if ( ! empty( $parts['query'] ) ) {
-            $localized .= '?' . $parts['query'];
+    /** The query string as it was, unless it carries tracking args. */
+    private static function without_tracking( string $query ): string {
+        if ( '' === $query ) {
+            return '';
         }
-        if ( ! empty( $parts['fragment'] ) ) {
-            $localized .= '#' . $parts['fragment'];
+        $pairs = explode( '&', substr( $query, 1 ) );
+        $kept  = array_filter( $pairs, static function ( $pair ) {
+            return ! in_array( urldecode( explode( '=', $pair, 2 )[0] ), self::TRACKING_PARAMS, true );
+        } );
+        if ( count( $kept ) === count( $pairs ) ) {
+            return $query;
         }
-
-        return $localized;
+        return $kept ? '?' . implode( '&', $kept ) : '';
     }
 
     public function get_non_default_codes() {
         return array_values( array_filter( array_keys( $this->get_enabled() ), function( $code ) {
             return ! $this->is_default( $code );
         } ) );
-    }
-
-    private function is_internal_url( $url ) {
-        if ( strpos( $url, '#' ) === 0 ) return false;
-        if ( preg_match( '#^(mailto|tel|javascript):#i', $url ) ) return false;
-        if ( strpos( $url, '/' ) === 0 && strpos( $url, '//' ) !== 0 ) return true;
-
-        $target = wp_parse_url( $url );
-        $home   = wp_parse_url( home_url( '/' ) );
-
-        if ( empty( $target['host'] ) ) return true;
-        if ( empty( $home['host'] ) ) return false;
-
-        return strtolower( $target['host'] ) === strtolower( $home['host'] );
-    }
-
-    private function is_front_page_url( $url ) {
-        $normalized = $this->normalize_internal_path( $url );
-        if ( $normalized === '' ) {
-            return true;
-        }
-
-        $front_path = $this->get_front_page_path();
-        return $front_path !== '' && $normalized === $front_path;
     }
 
     private function is_front_page_path( $path ) {

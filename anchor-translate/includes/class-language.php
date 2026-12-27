@@ -34,6 +34,7 @@ class Anchor_Translate_Language {
 
     private $options;
     private $languages;
+    private $current;
 
     /**
      * Remove attribution-only parameters from a URL, preserving every other
@@ -69,7 +70,19 @@ class Anchor_Translate_Language {
         $this->options = $options;
     }
 
+    /** Record the language Anchor_Translate_Request took from the URL. Unknown codes are ignored. */
+    public function set_current( string $code ): void {
+        if ( $this->is_enabled( $code ) ) {
+            $this->current = $code;
+        }
+    }
+
     public function get_current() {
+        if ( $this->current !== null ) {
+            return $this->current;
+        }
+
+        // Legacy rewrite-rule routing.
         $code = get_query_var( self::QUERY_VAR_LANG );
         if ( $code && $this->is_enabled( $code ) ) {
             return $code;

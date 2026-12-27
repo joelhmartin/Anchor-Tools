@@ -168,4 +168,4 @@ Plus `test_boot_sets_language_without_rewrite_rules`: after `boot()`, `go_to()` 
 - [ ] **Step 4:** With the owner's yes, release one live site, watch spend for 48 hours, then the rest. Submit the new sitemap in Search Console.
 
 **Cost note:** sentence-level phrases replace the stored fragments, so each live site is bought once more. The one measured site was 145,000 characters, about $3.
-**Rollback:** the existing Activate switch turns every `/es/` URL off; the previous version can be reinstalled because its options are kept.
+**Rollback:** the existing Activate switch turns every `/es/` URL off. The previous version can be reinstalled: its settings are kept, but its warm pool starts at zero, so it is limited to the daily cap.

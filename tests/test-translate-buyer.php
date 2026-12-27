@@ -285,6 +285,156 @@ class Test_Translate_Buyer extends Anchor_Translate_TestCase {
 		$this->assertSame( [ 'A <em>B</em>' ], $this->buy( [ 'A <em>b</em>' ] )['found'], 'An invalid row is bought again.' );
 	}
 
+	/** Sentences with a tag come back without it; runs come back upper-cased. */
+	private function mangle(): void {
+		$this->stub_google( static function ( $text ) {
+			return false !== strpos( $text, '<' ) ? 'mangled' : mb_strtoupper( $text );
+		} );
+	}
+
+	private function sentences( int $count, int $padding = 0 ): array {
+		$page = [];
+		for ( $i = 0; $i < $count; $i++ ) {
+			$page[] = "Item $i " . str_repeat( 'a', $padding ) . " <b>bold$i</b> end$i";
+		}
+		return $page;
+	}
+
+	/** @return string[] Every string sent, in order. */
+	private function sent(): array {
+		return $this->google_calls() ? array_merge( ...array_column( $this->google_calls(), 'q' ) ) : [];
+	}
+
+	private function new_day(): void {
+		global $wpdb;
+		$wpdb->query( 'DELETE FROM ' . Anchor_Translate_Schema::ledger_table() . " WHERE bucket <> 'warm'" );
+	}
+
+	private function assert_each_sentence_sent( int $count, int $times ): void {
+		$sentences = array_filter( $this->sent(), static function ( $text ) {
+			return false !== strpos( $text, '<' );
+		} );
+		$this->assertCount( $count * $times, $sentences );
+		$this->assertCount( $count, array_unique( $sentences ) );
+	}
+
+	public function test_a_cap_refusal_never_buys_a_rejected_sentence_again() {
+		$this->mangle();
+		$this->cap( 600 );
+		$page = $this->sentences( 30, 40 );
+
+		for ( $day = 1; $day <= 12; $day++ ) {
+			$result = $this->buy( $page );
+			$this->assertLessThanOrEqual( 600, $this->spent() );
+			if ( ! $result['missing'] ) {
+				break;
+			}
+			$this->assertTrue( $result['blocked'] );
+			$this->new_day();
+		}
+
+		$this->assertSame( [], $result['missing'] );
+		$this->assertStringContainsString( '<b>BOLD29</b>', $result['found'][29] );
+		$this->assert_each_sentence_sent( 30, 1 );
+		$this->assertSame( count( $this->sent() ), count( array_unique( $this->sent() ) ), 'Nothing is paid for twice.' );
+	}
+
+	public function test_a_later_fault_never_buys_a_rejected_sentence_again() {
+		$this->mangle();
+		$page = $this->sentences( 40, 200 );
+		$fail = function ( $pre ) {
+			return 3 === count( $this->google_calls() ) ? [ 'headers' => [], 'body' => '{}', 'response' => [ 'code' => 500, 'message' => '' ], 'cookies' => [], 'filename' => null ] : $pre;
+		};
+		add_filter( 'pre_http_request', $fail, 20 );
+
+		$this->assertTrue( $this->buy( $page )['blocked'] );
+		$bought = count( $this->buy( $page, true )['found'] );
+		$this->assertGreaterThan( 0, $bought, 'The first batch was completed before the second was bought.' );
+		$failed = $this->google_calls()[2]['q'];
+
+		$this->expire_breaker();
+		$result = $this->buy( $page );
+		$this->assertSame( [], $result['missing'] );
+		$again = array_diff_assoc( $this->sent(), array_unique( $this->sent() ) );
+		$this->assertSame( [], array_diff( $again, $failed ), 'Only the failed request is repeated.' );
+	}
+
+	public function test_an_empty_sentence_translation_is_remembered() {
+		$this->stub_google( static function ( $text ) {
+			return false !== strpos( $text, '<' ) ? '' : mb_strtoupper( $text );
+		} );
+		$this->cap( 30 );
+		$page = [ 'Call <b>today</b> now' ];
+		for ( $day = 0; $day < 4; $day++ ) {
+			$result = $this->buy( $page );
+			$this->new_day();
+		}
+		$this->assertSame( [ 'CALL <b>TODAY</b> NOW' ], $result['found'] );
+		$this->assertCount( 1, array_keys( $this->sent(), 'Call <b id="1">today</b> now', true ) );
+	}
+
+	public function test_a_rejected_sentence_is_assembled_from_stored_runs_without_google() {
+		$this->mangle();
+		Anchor_Translate_Phrase_Store::put_many( [ 'A <b id="1">b</b>' => Anchor_Translate_Segment::REJECTED ], 'es' );
+		$page = [ 'A <em>b</em>' ];
+		$this->assertSame( [ 0 ], $this->buy( $page, true )['missing'] );
+		Anchor_Translate_Phrase_Store::put_many( [ 'A' => 'Un', 'b' => 'be' ], 'es' );
+		$this->assertSame( [ 'Un <em>be</em>' ], $this->buy( $page, true )['found'] );
+		$this->assertSame( [], $this->google_calls() );
+		$this->assertSame( [ 'Un <em>be</em>' ], $this->buy( $page )['found'] );
+		$this->assertSame( [], $this->google_calls() );
+	}
+
+	public function test_a_breaker_opened_by_another_request_stops_this_one_and_stays() {
+		global $wpdb;
+		$this->upper();
+		$this->assertNull( Anchor_Translate_Phrase_Buyer::breaker() ); // Cached as absent, as in a live request.
+		$other = static function ( $pre ) use ( $wpdb ) {
+			$wpdb->query( $wpdb->prepare(
+				"INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')",
+				Anchor_Translate_Phrase_Buyer::BREAKER_OPTION,
+				serialize( [ 'until' => time() + 900, 'step' => 900, 'reason' => 'http_500' ] )
+			) );
+			return $pre;
+		};
+		add_filter( 'pre_http_request', $other, 5 );
+
+		$result = $this->buy( [ str_repeat( 'a', 4000 ), str_repeat( 'b', 4000 ) ] );
+
+		$this->assertCount( 1, $this->google_calls() );
+		$this->assertTrue( $result['blocked'] );
+		wp_cache_delete( Anchor_Translate_Phrase_Buyer::BREAKER_OPTION, 'options' );
+		wp_cache_delete( 'notoptions', 'options' );
+		$this->assertSame( 900, Anchor_Translate_Phrase_Buyer::breaker()['step'] );
+	}
+
+	public function test_a_storage_failure_after_a_good_purchase_still_doubles_the_breaker() {
+		$this->mangle();
+		update_option( Anchor_Translate_Phrase_Buyer::BREAKER_OPTION, [ 'until' => time() - 1, 'step' => 300, 'reason' => 'store' ], false );
+		$break = static function ( $query ) {
+			return 0 === strpos( $query, 'REPLACE INTO ' ) && false !== strpos( $query, '<b id=' ) ? 'REPLACE INTO nowhere_at_all VALUES (1)' : $query;
+		};
+		add_filter( 'query', $break );
+		$result = $this->buy( [ 'Call <b>today</b> now' ] );
+		remove_filter( 'query', $break );
+
+		$this->assertTrue( $result['blocked'] );
+		$this->assertSame( [ 'CALL <b>TODAY</b> NOW' ], $result['found'] );
+		$this->assertSame( 600, Anchor_Translate_Phrase_Buyer::breaker()['step'] );
+	}
+
+	public function test_the_part_of_a_batch_that_fits_the_budget_is_bought() {
+		$this->upper();
+		$this->cap( 200 );
+		Anchor_Translate_Spend_Ledger::reserve( 100 );
+		$result = $this->buy( [ str_repeat( 'a', 60 ), str_repeat( 'b', 60 ), str_repeat( 'c', 40 ) ] );
+
+		$this->assertTrue( $result['blocked'] );
+		$this->assertSame( [ 1 ], $result['missing'] );
+		$this->assertCount( 1, $this->google_calls() );
+		$this->assertSame( 200, $this->spent() );
+	}
+
 	public function test_nothing_is_bought_before_the_tables_are_ready() {
 		$this->upper();
 		update_option( Anchor_Translate_Schema::VERSION_OPTION, '0', false );

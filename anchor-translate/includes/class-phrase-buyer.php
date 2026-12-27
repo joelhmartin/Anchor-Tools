@@ -27,8 +27,12 @@ class Anchor_Translate_Phrase_Buyer {
 
     private $source;
     private $blocked = false;
-    /** @var array Wires whose bought translation did not fit their placeholders. */
+    /** @var array Sentence wires whose bought translation did not fit: only their text runs are bought. */
     private $rejected = [];
+    /** @var array wire => translation usable in this call. */
+    private $have = [];
+    /** @var array|null Breaker bookkeeping for the one attempt a translate() call makes. */
+    private $attempt = null;
 
     /** @param string $source Language of the site's own text; empty lets Google detect it. */
     public function __construct( string $source = '' ) {
@@ -47,6 +51,7 @@ class Anchor_Translate_Phrase_Buyer {
     public function translate( array $segments, string $lang, bool $cache_only ): array {
         $this->blocked  = false;
         $this->rejected = [];
+        $this->have     = [];
 
         $direct = [];
         $pieces = [];
@@ -60,11 +65,17 @@ class Anchor_Translate_Phrase_Buyer {
             }
         }
 
-        $have = $this->stored( $direct + $pieces, $lang );
-        if ( ! $cache_only ) {
-            $have += $this->buy( array_diff_key( $direct + $pieces, $have ), $lang );
-            $have += $this->fall_back( array_intersect_key( $direct, $this->rejected ), $have, $lang );
+        $this->have = $this->stored( $direct + $pieces, $lang );
+        try {
+            // Sentences rejected earlier come first: that finishes what was already paid for.
+            $this->fall_back( array_intersect_key( $direct, $this->rejected ), $lang, $cache_only );
+            if ( ! $cache_only ) {
+                $this->buy( array_diff_key( $direct + $pieces, $this->have, $this->rejected ), $lang );
+            }
+        } finally {
+            $this->end_attempt();
         }
+        $have = $this->have;
 
         $found   = [];
         $missing = [];
@@ -85,85 +96,129 @@ class Anchor_Translate_Phrase_Buyer {
         return [ 'found' => $found, 'missing' => $missing, 'blocked' => $this->blocked ];
     }
 
-    /** Stored translations that still fit their segment. A row that does not is treated as not bought. */
+    /**
+     * Stored translations that still fit their segment. A sentence marked as rejected is noted; any other
+     * row that does not fit is treated as not bought.
+     */
     private function stored( array $wanted, string $lang ): array {
         if ( ! $wanted ) {
             return [];
         }
         $have = Anchor_Translate_Phrase_Store::get_many( array_map( 'strval', array_keys( $wanted ) ), $lang );
         foreach ( $have as $wire => $translation ) {
-            if ( null === $wanted[ $wire ]->decode( $translation ) ) {
-                unset( $have[ $wire ] );
+            if ( null !== $wanted[ $wire ]->decode( $translation ) ) {
+                continue;
             }
+            if ( Anchor_Translate_Segment::REJECTED === $translation ) {
+                $this->rejected[ $wire ] = true;
+            }
+            unset( $have[ $wire ] );
         }
         return $have;
     }
 
     /**
-     * For sentences whose tags came back broken: buy their text runs, put them between the original tags and
-     * store that under the sentence, so it is not bought again on the next view.
+     * For sentences whose tags came back broken: buy their text runs (unless $cache_only), put them between
+     * the original tags and store that under the sentence in place of its rejection.
      */
-    private function fall_back( array $segments, array $have, string $lang ): array {
+    private function fall_back( array $sentences, string $lang, bool $cache_only ): void {
+        if ( ! $sentences ) {
+            return;
+        }
         $runs = [];
-        foreach ( $segments as $segment ) {
-            foreach ( $segment->runs() as $run ) {
+        foreach ( $sentences as $sentence ) {
+            foreach ( $sentence->runs() as $run ) {
                 $runs[ $run->wire ] = $run;
             }
         }
-        $runs  = array_diff_key( $runs, $have );
-        $have += $this->stored( $runs, $lang );
-        $have += $this->buy( array_diff_key( $runs, $have ), $lang );
+        $this->have += $this->stored( array_diff_key( $runs, $this->have ), $lang );
+        if ( ! $cache_only ) {
+            $this->buy( array_diff_key( $runs, $this->have ), $lang );
+        }
 
         $assembled = [];
-        foreach ( $segments as $wire => $segment ) {
-            $translation = $segment->assemble_wire( $have );
-            if ( null !== $translation ) {
+        foreach ( $sentences as $wire => $sentence ) {
+            $translation = $sentence->assemble_wire( $this->have );
+            if ( null !== $translation && null !== $sentence->decode( $translation ) ) {
                 $assembled[ $wire ] = $translation;
             }
         }
-        if ( $assembled && Anchor_Translate_Phrase_Store::put_many( $assembled, $lang ) ) {
-            $this->open_breaker( 'store' );
-            $this->blocked = true;
+        $this->have += $assembled;
+        if ( ! $cache_only && $assembled && Anchor_Translate_Phrase_Store::put_many( $assembled, $lang ) ) {
+            $this->fault( 'store' );
         }
-        return $assembled;
     }
 
     /**
+     * Buy, store and add to $this->have, batch by batch, until something refuses.
+     *
      * @param Anchor_Translate_Segment[] $wanted wire => segment.
-     * @return array wire => translation, for those bought and usable.
      */
-    private function buy( array $wanted, string $lang ): array {
+    private function buy( array $wanted, string $lang ): void {
         $batches = $this->blocked ? [] : $this->batches( array_map( 'strval', array_keys( $wanted ) ), $lang );
-        if ( ! $batches ) {
-            return [];
+        if ( ! $batches || ! $this->begin_attempt() ) {
+            return;
         }
+        foreach ( $batches as $batch ) {
+            $now = self::fresh_breaker();
+            if ( $this->blocked || ( $now && $now['open'] ) ) {
+                $this->blocked = true;
+                return;
+            }
+            $this->buy_batch( $batch, $wanted, $lang );
+        }
+    }
 
+    /**
+     * One translate() call is one attempt as far as the breaker is concerned: it remembers what the breaker
+     * said before the first request, and only end_attempt() may clear it.
+     *
+     * @return bool False when nothing may be bought.
+     */
+    private function begin_attempt(): bool {
+        if ( $this->attempt ) {
+            return true;
+        }
         $key = self::api_key();
         if ( '' === $key || ! Anchor_Translate_Schema::maybe_install() ) {
             $this->blocked = true;
-            return [];
+            return false;
         }
-
-        $probe = null !== self::breaker();
-        if ( $probe && ! $this->claim_probe() ) {
-            $this->blocked = true;
-            return [];
-        }
-
-        $bought = [];
-        try {
-            foreach ( $batches as $batch ) {
-                if ( ! $this->buy_batch( $batch, $wanted, $lang, $key, $bought ) ) {
-                    $this->blocked = true;
-                    break;
-                }
+        $state = self::fresh_breaker();
+        $probe = null !== $state;
+        if ( $probe ) {
+            if ( ! $this->claim_probe() ) {
+                $this->blocked = true;
+                return false;
             }
-        } finally {
-            if ( $probe ) {
-                $this->release_probe();
-            }
+            $state = self::breaker(); // Re-read by claim_probe().
         }
-        return $bought;
+        $this->attempt = [ 'key' => $key, 'breaker' => $state, 'probe' => $probe, 'succeeded' => false, 'faulted' => false ];
+        return true;
+    }
+
+    private function end_attempt(): void {
+        $attempt       = $this->attempt;
+        $this->attempt = null;
+        if ( ! $attempt ) {
+            return;
+        }
+        // Clear only the expired breaker this attempt started under, never one another request opened since.
+        if ( $attempt['succeeded'] && ! $attempt['faulted'] && $attempt['breaker'] && self::fresh_breaker() === $attempt['breaker'] ) {
+            delete_option( self::BREAKER_OPTION );
+        }
+        if ( $attempt['probe'] ) {
+            $this->release_probe();
+        }
+    }
+
+    /** Stop buying and open the breaker. */
+    private function fault( string $reason ): void {
+        $this->blocked = true;
+        if ( $this->attempt ) {
+            $this->attempt['faulted'] = true;
+        }
+        $this->open_breaker( $reason );
     }
 
     /**
@@ -202,36 +257,63 @@ class Anchor_Translate_Phrase_Buyer {
         return $batches;
     }
 
-    /** @return bool False when buying must stop. Translations already paid for are added to $bought either way. */
-    private function buy_batch( array $batch, array $wanted, string $lang, string $key, array &$bought ): bool {
-        $rows = $this->paid_request( $batch, $lang, $key );
+    private function buy_batch( array $batch, array $wanted, string $lang ): void {
+        $rows = $this->paid_request( $batch, $lang, $this->attempt['key'] );
         if ( is_wp_error( $rows ) ) {
             if ( 'anchor_translate_budget' !== $rows->get_error_code() ) {
-                $this->open_breaker( $rows->get_error_data()['reason'] );
+                $this->fault( $rows->get_error_data()['reason'] );
+                return;
             }
-            return false;
+            // Buy the part that still fits, then stop. Only now is the ledger read, so this costs nothing
+            // while there is room.
+            $fits = $this->affordable( $batch );
+            if ( $fits && count( $fits ) < count( $batch ) ) {
+                $this->buy_batch( $fits, $wanted, $lang );
+            }
+            $this->blocked = true;
+            return;
         }
+        $this->attempt['succeeded'] = true;
 
-        $store = [];
+        $store     = [];
+        $sentences = [];
         foreach ( $batch as $index => $wire ) {
             $translation = $rows[ $index ];
             if ( null === $wanted[ $wire ]->decode( $translation ) ) {
                 if ( ! $wanted[ $wire ]->is_leaf() ) {
+                    $sentences[ $wire ]      = $wanted[ $wire ];
                     $this->rejected[ $wire ] = true;
+                    $store[ $wire ]          = Anchor_Translate_Segment::REJECTED;
                     continue;
                 }
                 $translation = $wire; // Nothing came back for this text: keep the English rather than pay again.
             }
-            $store[ $wire ] = $translation;
+            $store[ $wire ]      = $translation;
+            $this->have[ $wire ] = $translation;
         }
-        $bought += $store;
 
-        if ( $store && Anchor_Translate_Phrase_Store::put_many( $store, $lang ) ) {
-            $this->open_breaker( 'store' );
-            return false;
+        if ( Anchor_Translate_Phrase_Store::put_many( $store, $lang ) ) {
+            $this->fault( 'store' );
         }
-        delete_option( self::BREAKER_OPTION );
-        return true;
+        // Straight away, so a later refusal or fault cannot leave these sentences without their runs.
+        $this->fall_back( $sentences, $lang, false );
+    }
+
+    /** The strings of a refused batch that one bucket can still take, in order. */
+    private function affordable( array $batch ): array {
+        $room = max(
+            Anchor_Translate_Spend_Ledger::limit() - Anchor_Translate_Spend_Ledger::spent_today(),
+            Anchor_Translate_Spend_Ledger::warm_remaining()
+        );
+        $fits = [];
+        foreach ( $batch as $wire ) {
+            $length = mb_strlen( $wire, 'UTF-8' );
+            if ( $length <= $room ) {
+                $fits[] = $wire;
+                $room  -= $length;
+            }
+        }
+        return $fits;
     }
 
     /**
@@ -337,13 +419,24 @@ class Anchor_Translate_Phrase_Buyer {
     }
 
     private function open_breaker( string $reason ): void {
-        $state = self::breaker();
+        $state = self::fresh_breaker();
         if ( $state && $state['open'] ) {
             return; // A request running alongside this one already counted the fault.
         }
         $step = $state ? min( self::BREAKER_MAX, 2 * (int) $state['step'] ) : self::BREAKER_FIRST;
         update_option( self::BREAKER_OPTION, [ 'until' => time() + $step, 'step' => $step, 'reason' => $reason ], false );
         self::log( 'translate:breaker', [ 'reason' => $reason, 'seconds' => $step ] );
+    }
+
+    /** As breaker(), but as the database has it now: another request may have changed it. */
+    private static function fresh_breaker(): ?array {
+        wp_cache_delete( self::BREAKER_OPTION, 'options' );
+        $absent = wp_cache_get( 'notoptions', 'options' );
+        if ( isset( $absent[ self::BREAKER_OPTION ] ) ) {
+            unset( $absent[ self::BREAKER_OPTION ] );
+            wp_cache_set( 'notoptions', $absent, 'options' );
+        }
+        return self::breaker();
     }
 
     /** MySQL lock name, per site. */
@@ -362,8 +455,7 @@ class Anchor_Translate_Phrase_Buyer {
             return false;
         }
         // Someone may have tried, failed and let go since this request first read the option.
-        wp_cache_delete( self::BREAKER_OPTION, 'options' );
-        if ( self::breaker()['open'] ?? false ) {
+        if ( self::fresh_breaker()['open'] ?? false ) {
             $this->release_probe();
             return false;
         }

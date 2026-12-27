@@ -67,14 +67,14 @@ class Test_Translate_Segment extends Anchor_Translate_TestCase {
 
 	public function test_void_elements_and_comments() {
 		$segment = $this->encode( 'One<br class="a">two<!-- n -->three' );
-		$this->assertSame( 'One<br id="1">two<b id="2"></b>three', $segment->wire );
-		$this->assertSame( 'Uno<br class="a">dos<!-- n -->tres', $segment->decode( 'Uno<br id="1">dos<b id="2"></b>tres' ) );
+		$this->assertSame( 'One<br id="1">two<br id="2">three', $segment->wire );
+		$this->assertSame( 'Uno<br class="a">dos<!-- n -->tres', $segment->decode( 'Uno<br id="1">dos<br id="2">tres' ) );
 		$this->assertNull( $segment->decode( 'Uno<br id="1">dos<b id="2">x</b>tres' ) );
 	}
 
 	public function test_skipped_elements_are_not_sent() {
 		$segment = $this->encode( 'Run <code>rm -rf</code> or <span translate="no">Jane</span> now <svg viewBox="0 0 1 1"><title>Icon</title></svg> ok' );
-		$this->assertSame( 'Run <b id="1"></b> or <b id="2"></b> now <b id="3"></b> ok', $segment->wire );
+		$this->assertSame( 'Run <br id="1"> or <br id="2"> now <br id="3"> ok', $segment->wire );
 		$this->assertStringContainsString( '<span translate="no">Jane</span>', $segment->decode( $segment->wire ) );
 	}
 
@@ -154,6 +154,78 @@ class Test_Translate_Segment extends Anchor_Translate_TestCase {
 		$this->assertSame( 'Llame <strong class="x">hoy</strong> para una <a href="/x">gratis</a> visita &lt;img&gt;.', $segment->decode( $wire ) );
 	}
 
+	public function test_a_link_can_never_end_up_inside_a_link() {
+		$segment = $this->encode( 'See <a href="/a">this</a> and <a href="/b">that</a> now' );
+		$this->assertNull( $segment->decode( 'Ve <a id="1">esto <a id="2">eso</a></a> ya' ) );
+		$this->assertNull( $segment->decode( 'Ve <a id="1"><br> <a id="2">eso</a> esto</a> ya' ) );
+		$deep = $this->encode( '<em>x</em> <a href="/a">y</a> <a href="/b">z</a>' );
+		$this->assertNull( $deep->decode( '<a id="2"><b id="1">x <a id="3">z</a></b></a>' ) );
+	}
+
+	public function test_an_element_without_text_is_one_atom() {
+		$picture = '<picture><source srcset="a.webp"> <img src="a.jpg" alt=""></picture>';
+		$segment = $this->encode( 'See ' . $picture . ' our <i class="fa"></i> <!-- c --> work' );
+		$this->assertSame( 'See <br id="1"> our <br id="2"> <br id="3"> work', $segment->wire );
+		$this->assertSame( 'Ve ' . $picture . ' el <i class="fa"></i> <!-- c --> trabajo', $segment->decode( 'Ve <br id="1"> el <br id="2"> <br id="3"> trabajo' ) );
+		$this->assertNull( $segment->decode( 'Ve <br id="1"> <b id="2">palabra</b> <br id="3">' ), 'Nothing can be put inside an icon.' );
+		$this->assertSame( 'a <br id="1"> b', $this->encode( 'a <span> <code>x</code> </span> b' )->wire );
+		$this->assertSame( 'a <br id="1"> b', $this->encode( 'a <!-- c --> b' )->wire );
+	}
+
+	public function test_a_malformed_tag_leaves_the_segment_alone() {
+		foreach ( [ 'Hi <a href="x>there</a>', "Hi <a title='x>there", 'Hi <img src="x', 'Hi </a', 'Hi <!x', 'Hi <b' ] as $html ) {
+			$segment = $this->encode( $html );
+			$this->assertFalse( $segment->translatable(), $html );
+			$this->assertSame( '', $segment->wire, $html );
+		}
+		$this->assertTrue( $this->encode( 'a < b, 3 <4 and <<' )->translatable() );
+		$this->assertTrue( $this->encode( 'Say &lt;b to me' )->translatable() );
+		$this->assertTrue( $this->encode( '<a data-x=a"b title = "c>d">Go</a>' )->translatable() );
+	}
+
+	public function test_very_long_whitespace_never_leaves_unescaped_text() {
+		$space = str_repeat( " \u{00A0}", 60000 );
+		foreach ( [
+			'&lt;img src=x onerror=alert(1)&gt;' . $space . 'z',
+			'z' . $space . '&lt;img src=x onerror=alert(1)&gt;',
+			$space . '&lt;img onerror=1&gt; z ' . $space,
+			'<em>&lt;img onerror=1&gt;' . $space . 'z</em>',
+		] as $html ) {
+			$segment = $this->encode( $html );
+			$this->assertTrue( $segment->translatable() );
+			$out = $segment->decode( $segment->wire );
+			$this->assertStringNotContainsString( '<img', $out );
+			$this->assertSame( $html, $out );
+		}
+	}
+
+	public function test_a_failing_regex_engine_leaves_the_page_alone() {
+		$html     = ' <p class="a">&lt;img onerror=1&gt;   <a href="/x">go</a></p> ';
+		$good     = $this->encode( $html );
+		$previous = [ ini_get( 'pcre.backtrack_limit' ), ini_get( 'pcre.jit' ) ];
+		ini_set( 'pcre.jit', '0' );
+		foreach ( [ 1, 2, 5, 10, 20, 50, 100 ] as $limit ) {
+			ini_set( 'pcre.backtrack_limit', (string) $limit );
+			$segment = $this->encode( $html, [ 'go' ] );
+			$outputs = [
+				$segment->translatable() && '' !== $segment->wire ? $segment->decode( $segment->wire ) : null,
+				$segment->translatable() ? $segment->assemble( $this->echo_runs( $segment ) ) : null,
+				$good->decode( $good->wire ),
+			];
+			ini_set( 'pcre.backtrack_limit', $previous[0] );
+			foreach ( $outputs as $out ) {
+				$this->assertTrue( null === $out || false === strpos( $out, '<img' ), "limit $limit: $out" );
+			}
+		}
+		ini_set( 'pcre.jit', $previous[1] );
+	}
+
+	public function test_the_rejection_marker_is_never_printed() {
+		foreach ( [ 'Hello', 'A <em>b</em>' ] as $html ) {
+			$this->assertNull( $this->encode( $html )->decode( Anchor_Translate_Segment::REJECTED ) );
+		}
+	}
+
 	public function test_generated_snippets_round_trip_exactly() {
 		mt_srand( 1234 );
 		$preserve = [ 'Acme Corp', 'Token Plus', 'Token' ];
@@ -176,14 +248,14 @@ class Test_Translate_Segment extends Anchor_Translate_TestCase {
 		mt_srand();
 	}
 
-	private function snippet( int $depth ): string {
+	private function snippet( int $depth, bool $in_link = false ): string {
 		$leaves = [ 'Hello', 'world', ' ', '  ', "\n\t", '.', ', ', '42', 'Acme Corp', 'Token Plus', 'Token', 'niño', '中文', 'We’re', '&amp;', '&lt;b&gt;', '"q"', '<br>', '<br/>', '<img src="a.png" alt="x > y">', '<i class="fa"></i>', '<!-- c -->', '<code>a &lt; b</code>', "<svg viewBox='0 0 1 1'><path d=\"M0\"/></svg>" ];
-		$wraps  = [ [ '<em>', '</em>' ], [ '<strong class="x">', '</strong>' ], [ '<a href="/a?x=1&amp;y=2">', '</a>' ], [ '<span data-v="<b>">', '</span>' ] ];
+		$wraps  = [ [ '<em>', '</em>' ], [ '<strong class="x">', '</strong>' ], [ '<span data-v="<b>">', '</span>' ], [ '<a href="/a?x=1&amp;y=2">', '</a>' ] ];
 		$out    = '';
 		for ( $i = mt_rand( 1, 6 ); $i > 0; $i-- ) {
 			if ( $depth < 3 && mt_rand( 0, 3 ) === 0 ) {
-				[ $open, $close ] = $wraps[ mt_rand( 0, count( $wraps ) - 1 ) ];
-				$out             .= $open . $this->snippet( $depth + 1 ) . $close;
+				[ $open, $close ] = $wraps[ mt_rand( 0, count( $wraps ) - ( $in_link ? 2 : 1 ) ) ];
+				$out             .= $open . $this->snippet( $depth + 1, $in_link || '</a>' === $close ) . $close;
 			} else {
 				$out .= $leaves[ mt_rand( 0, count( $leaves ) - 1 ) ];
 			}

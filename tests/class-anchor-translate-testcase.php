@@ -21,7 +21,7 @@ abstract class Anchor_Translate_TestCase extends WP_UnitTestCase {
 		$this->google_calls  = [];
 
 		$dir = ANCHOR_TOOLS_PLUGIN_DIR . 'anchor-translate/includes/';
-		foreach ( [ 'budget', 'google-provider', 'language', 'shortcode', 'response-translator', 'request', 'schema', 'phrase-store', 'spend-ledger' ] as $name ) {
+		foreach ( [ 'budget', 'google-provider', 'language', 'shortcode', 'response-translator', 'request', 'schema', 'phrase-store', 'spend-ledger', 'segment', 'phrase-buyer' ] as $name ) {
 			require_once $dir . 'class-' . $name . '.php';
 		}
 	}
@@ -34,6 +34,7 @@ abstract class Anchor_Translate_TestCase extends WP_UnitTestCase {
 	/**
 	 * Real tables instead of the per-test TEMPORARY ones: other processes must see them (race test) and
 	 * dbDelta needs to find them again. Created once per class; rows roll back with the test transaction.
+	 * The schema version is set each time: the rollback after the installing test removes it.
 	 */
 	protected function use_real_tables(): void {
 		global $wpdb;
@@ -42,6 +43,7 @@ abstract class Anchor_Translate_TestCase extends WP_UnitTestCase {
 		if ( Anchor_Translate_Schema::ledger_table() !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', Anchor_Translate_Schema::ledger_table() ) ) ) {
 			Anchor_Translate_Schema::install(); // DDL commits; autocommit stays off, so a fresh transaction follows.
 		}
+		update_option( Anchor_Translate_Schema::VERSION_OPTION, Anchor_Translate_Schema::VERSION, false );
 	}
 
 	public static function tear_down_after_class() {

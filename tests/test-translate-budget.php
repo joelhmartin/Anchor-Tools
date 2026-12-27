@@ -65,6 +65,17 @@ class Test_Translate_Budget extends Anchor_Translate_TestCase {
 		$this->assertSame( 50, Anchor_Translate_Spend_Ledger::warm_remaining() );
 	}
 
+	public function test_nothing_is_reserved_or_granted_until_the_schema_is_current() {
+		$this->warm( 50 );
+		foreach ( [ false, '0' ] as $version ) {
+			false === $version ? delete_option( Anchor_Translate_Schema::VERSION_OPTION ) : update_option( Anchor_Translate_Schema::VERSION_OPTION, $version, false );
+			$this->warm( 900 );
+			$this->assertNull( Anchor_Translate_Spend_Ledger::reserve( 1 ) );
+			$this->assertSame( 0, Anchor_Translate_Spend_Ledger::spent_today() );
+			$this->assertSame( 50, Anchor_Translate_Spend_Ledger::warm_remaining() );
+		}
+	}
+
 	public function test_default_limit_and_allowance() {
 		remove_all_filters( 'anchor_translate_daily_character_limit' );
 		remove_all_filters( 'anchor_translate_warm_allowance' );

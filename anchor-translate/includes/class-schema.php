@@ -56,7 +56,8 @@ class Anchor_Translate_Schema {
             $phrases = self::phrase_table();
             $ledger  = self::ledger_table();
 
-            // Phrases are utf8mb4 whatever the site's default: on a latin1 table wpdb refuses Arabic or Chinese.
+            // Phrases are utf8mb4 whatever the site's default: behind a utf8 connection MySQL can silently store
+            // ????? for Arabic or Chinese in a latin1 table, with no error to notice.
             // The loser of a simultaneous install gets "table exists", which is harmless.
             dbDelta( "CREATE TABLE {$phrases} (
                 lang varchar(20) NOT NULL,

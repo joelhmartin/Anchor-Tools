@@ -31,10 +31,10 @@ class Anchor_Translate_Spend_Ledger {
      * Charge a batch to today, else to the warm pool. Never split between the two.
      *
      * @return string|null The bucket charged (pass it to refund()), or null when NOTHING was charged:
-     *                     no room, a database error, or $chars of zero or less.
+     *                     no room, a database error, $chars of zero or less, or a schema that is not current.
      */
     public static function reserve( int $chars ): ?string {
-        if ( $chars <= 0 ) {
+        if ( $chars <= 0 || ! self::ready() ) {
             return null;
         }
 
@@ -86,14 +86,25 @@ class Anchor_Translate_Spend_Ledger {
         return self::balance( self::WARM );
     }
 
-    /** Set (not add to) the one-time pool. Called when translation is switched on. */
+    /**
+     * Set (not add to) the one-time pool. Called when translation is switched on. Does nothing until the
+     * schema is current: run Anchor_Translate_Schema::maybe_install() first.
+     */
     public static function grant_warm_allowance(): void {
+        if ( ! self::ready() ) {
+            return;
+        }
         $table     = Anchor_Translate_Schema::ledger_table();
         $allowance = self::allowance();
         self::write(
             "INSERT INTO {$table} (bucket, chars) VALUES (%s, %d) ON DUPLICATE KEY UPDATE chars = %d",
             [ self::WARM, $allowance, $allowance ]
         );
+    }
+
+    /** A row written before the old tally is carried over would make the carry-over skip it. */
+    private static function ready(): bool {
+        return get_option( Anchor_Translate_Schema::VERSION_OPTION ) === Anchor_Translate_Schema::VERSION;
     }
 
     /** Daily ceiling. A filtered 0 or less means nothing daily may be spent. */

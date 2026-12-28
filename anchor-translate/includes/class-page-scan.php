@@ -42,6 +42,13 @@ class Anchor_Translate_Page_Scan {
     /** Opening one of these ends an open paragraph. */
     const ENDS_PARAGRAPH = [ 'address', 'article', 'aside', 'blockquote', 'dd', 'details', 'div', 'dl', 'dt', 'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'li', 'main', 'menu', 'nav', 'ol', 'p', 'pre', 'section', 'table', 'ul' ];
 
+    /** A tag inside one of these cannot close, or end by implication, an element around it. */
+    const BOUNDARY = [ 'applet', 'caption', 'html', 'marquee', 'object', 'table', 'td', 'template', 'th' ];
+
+    /** Parts of a table can be closed from inside a cell or caption, up to the table they belong to. */
+    const TABLE_PARTS    = [ 'caption', 'colgroup', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr' ];
+    const TABLE_BOUNDARY = [ 'html', 'table', 'template' ];
+
     const META_TEXT = [ 'description', 'og:description', 'og:title', 'twitter:description', 'twitter:title' ];
 
     /** Hidden fields that say where to go after a form: wp_nonce_field()'s and the one WordPress uses itself. */
@@ -189,9 +196,11 @@ class Anchor_Translate_Page_Scan {
             return;
         }
         $inline = in_array( $name, self::INLINE, true );
-        // As in a browser, a stray </span> does not reach past a block to close something outside it.
-        $at = $this->find( [ $name ], static function ( $open ) use ( $inline ) {
-            return $inline && ! in_array( $open, self::INLINE, true );
+        // As in a browser, a stray </span> does not reach past a block to close something outside it, nor a stray
+        // </div> out of a table cell.
+        $limits = self::boundary( $name );
+        $at     = $this->find( [ $name ], static function ( $open ) use ( $inline, $limits ) {
+            return $inline ? ! in_array( $open, self::INLINE, true ) : in_array( $open, $limits, true );
         } );
         if ( null === $at ) {
             if ( ! $inline && ! $this->skipping() ) {
@@ -218,6 +227,7 @@ class Anchor_Translate_Page_Scan {
     private function close_implied( string $name ): void {
         if ( isset( self::IMPLIED_END[ $name ] ) ) {
             [ $closes, $limits ] = self::IMPLIED_END[ $name ];
+            $limits              = array_merge( $limits, self::boundary( $name ) );
             do {
                 $at = $this->find( $closes, static function ( $open ) use ( $limits ) {
                     return in_array( $open, $limits, true );
@@ -235,6 +245,14 @@ class Anchor_Translate_Page_Scan {
                 $this->pop( $at );
             }
         }
+    }
+
+    /** @return string[] Open elements that a tag of this name does not reach past. */
+    private static function boundary( string $name ): array {
+        if ( in_array( $name, self::TABLE_PARTS, true ) ) {
+            return self::TABLE_BOUNDARY;
+        }
+        return 'li' === $name ? array_merge( self::BOUNDARY, [ 'ol', 'ul' ] ) : self::BOUNDARY;
     }
 
     /** @return int|null Stack position of the innermost of $names, looking no further than $stops allows. */

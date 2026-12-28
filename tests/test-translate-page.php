@@ -237,6 +237,17 @@ class Test_Translate_Page extends Anchor_Translate_TestCase {
 			'next option group'    => [ '<select><optgroup class="notranslate"><option value="1">a b<optgroup><option value="2">e f</select>', '<select><optgroup class="notranslate"><option value="1">a b<optgroup><option value="2">E F</select>' ],
 			'paragraph ends'       => [ '<p class="notranslate">a b<div>e f</div>', '<p class="notranslate">a b<div>E F</div>' ],
 			'never closed'         => [ '<p>e f</p><div class="notranslate">a b</span><p>c d</p>', '<p>E F</p><div class="notranslate">a b</span><p>c d</p>' ],
+			// A closing tag inside a table cell does not reach what is around the table.
+			'stray div in a cell'  => [ '<div class="notranslate"><table><tr><td>a b</div>c d</td></tr></table>e f</div><p>g h</p>', '<div class="notranslate"><table><tr><td>a b</div>c d</td></tr></table>e f</div><p>G H</p>' ],
+			'stray div in a header cell' => [ '<div class="notranslate"><table><tr><th>a b</div>c d</table></div><p>g h</p>', '<div class="notranslate"><table><tr><th>a b</div>c d</table></div><p>G H</p>' ],
+			'stray div in a caption' => [ '<div class="notranslate"><table><caption>a b</div>c d</caption></table></div><p>g h</p>', '<div class="notranslate"><table><caption>a b</div>c d</caption></table></div><p>G H</p>' ],
+			'stray div between cells' => [ '<div class="notranslate"><table><tr></div><td>c d</td></tr></table></div><p>g h</p>', '<div class="notranslate"><table><tr></div><td>c d</td></tr></table></div><p>G H</p>' ],
+			'stray cell in an inner table' => [ '<table><tr><td class="notranslate"><table><tr></td><td>a b</td></tr></table>c d</td><td>e f</td></tr></table>', '<table><tr><td class="notranslate"><table><tr></td><td>a b</td></tr></table>c d</td><td>E F</td></tr></table>' ],
+			'stray item in a cell' => [ '<ul><li class="notranslate"><table><tr><td>a b</li>c d</td></tr></table></li><li>e f</li></ul>', '<ul><li class="notranslate"><table><tr><td>a b</li>c d</td></tr></table></li><li>E F</li></ul>' ],
+			'stray item in an inner list' => [ '<ul><li class="notranslate"><ul></li>a b</ul>c d</li><li>e f</li></ul>', '<ul><li class="notranslate"><ul></li>a b</ul>c d</li><li>E F</li></ul>' ],
+			'new item in a cell'   => [ '<ul><li class="notranslate"><table><tr><td><li>a b</li></td></tr></table></li><li>e f</li></ul>', '<ul><li class="notranslate"><table><tr><td><li>a b</li></td></tr></table></li><li>E F</li></ul>' ],
+			'the table itself closes its cells' => [ '<table class="notranslate"><tr><td><div>a b</table><p>e f</p>', '<table class="notranslate"><tr><td><div>a b</table><p>E F</p>' ],
+			'the row closes its cell' => [ '<table><tr class="notranslate"><td><div>a b</tr><tr><td>e f</td></tr></table>', '<table><tr class="notranslate"><td><div>a b</tr><tr><td>E F</td></tr></table>' ],
 			'stray inline closer'  => [ '<span class="notranslate"><div></span>a b</div></span><p>e f</p>', '<span class="notranslate"><div></span>a b</div></span><p>E F</p>' ],
 		];
 	}

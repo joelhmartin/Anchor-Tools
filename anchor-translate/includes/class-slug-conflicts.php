@@ -74,7 +74,7 @@ class Anchor_Translate_Slug_Conflicts {
                 $front = empty( $object->rewrite['with_front'] ) ? '' : $wp_rewrite->front;
                 /* translators: %s: a kind of content, such as Events */
                 $bases[] = [ trim( $front, '/' ) . '/' . $object->rewrite['slug'], sprintf( __( 'the addresses of “%s”', 'anchor-schema' ), $object->label ) ];
-                if ( is_string( $object->has_archive ?? null ) ) { // An address of its own; true means the one above.
+                if ( is_string( $object->has_archive ?? null ) && $object->has_archive !== $object->rewrite['slug'] ) { // true means the one above.
                     /* translators: %s: a kind of content, such as Events */
                     $bases[] = [ trim( $front, '/' ) . '/' . $object->has_archive, sprintf( __( 'the archive “%s”', 'anchor-schema' ), $object->label ) ];
                 }

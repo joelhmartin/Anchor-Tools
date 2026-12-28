@@ -527,10 +527,31 @@ class Anchor_Translate_Segment {
                     continue;
                 }
                 [ $lead, $core, $trail ] = self::split_space( $text );
-                $out[] = [ 't' => 'text', 'text' => $core, 'lead' => $lead, 'trail' => $trail, 'letters' => self::search( '/\p{L}/u', $core, $m ) ];
+                $words = self::search( '/\p{L}/u', $core, $m ) && ! self::is_address( $core );
+                $out[] = [ 't' => 'text', 'text' => $core, 'lead' => $lead, 'trail' => $trail, 'letters' => $words ];
             }
         }
         $this->items = $out;
+    }
+
+    /**
+     * Nothing but email and web addresses, with any punctuation around them: there is nothing to translate,
+     * and nothing that should leave the site.
+     */
+    private static function is_address( string $text ): bool {
+        if ( false === strpos( $text, '.' ) ) {
+            return false;
+        }
+        $address = '~^(?:[^\s@]+@[^\s@]+\.[^\s@.]+'                     // name@host.tld
+            . '|(?:https?://|www\.)\S+'                                  // a full web address
+            . '|(?:[a-z0-9-]+\.)+(?:com|org|net|edu|gov|info|biz|io|co|us|uk|ca|au|de)(?:[/?#]\S*)?)$~iu'; // a bare one
+        foreach ( explode( ' ', strtr( $text, "\t\r\n|,;", '      ' ) ) as $word ) {
+            $word = trim( $word, '()[]<>{}.:!?"\'-' );
+            if ( '' !== $word && ! self::search( $address, $word, $m ) ) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private function number(): void {

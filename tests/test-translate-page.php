@@ -214,6 +214,83 @@ class Test_Translate_Page extends Anchor_Translate_TestCase {
 		);
 	}
 
+	/** Upper-cases, and returns the first two tagged pieces of a sentence the other way round. */
+	private function upper_and_reorder(): void {
+		$this->stub_google( static function ( $text ) {
+			$text = preg_replace_callback( '/(<[^>]*>)|([^<]+)/u', static function ( $m ) {
+				return isset( $m[2] ) ? mb_strtoupper( $m[2] ) : $m[0];
+			}, $text );
+			return preg_replace( '#(<(a|b)\b[^>]*>.*?</\2>)(.*?)(<(a|b)\b[^>]*>.*?</\5>)#u', '$4$3$1', $text, 1 );
+		} );
+	}
+
+	public function identical_tags(): array {
+		$inert = '<a href=\'/x/\'>go</a><img src=q onerror=alert(1)>';
+		return [
+			'in an attribute, before' => [
+				'<p>See <span data-tip="' . $inert . '">tip</span> and <a href=\'/x/\'>this</a> now</p>',
+				'<p>SEE <span data-tip="' . $inert . '">TIP</span> AND <a href="/es/x/">THIS</a> NOW</p>',
+			],
+			'in an attribute, after'  => [
+				'<p>See <a href=\'/x/\'>this</a> and <span data-tip="' . $inert . '">tip</span> now</p>',
+				'<p>SEE <a href="/es/x/">THIS</a> AND <span data-tip="' . $inert . '">TIP</span> NOW</p>',
+			],
+			'in code, before'         => [
+				'<p>See <code><a href="/x/" title="run me">k</a></code> and <a href="/x/" title="run me">this</a> now</p>',
+				'<p>SEE <code><a href="/es/x/" title="run me">k</a></code> AND <a href="/es/x/" title="RUN ME">THIS</a> NOW</p>',
+			],
+			'in code, after'          => [
+				'<p>See <a href="/x/" title="run me">this</a> or <code><a href="/x/" title="run me">k</a></code> now</p>',
+				'<p>SEE <a href="/es/x/" title="RUN ME">THIS</a> OR <code><a href="/es/x/" title="run me">k</a></code> NOW</p>',
+			],
+			'in svg, after'           => [
+				'<p>See <a href="/x/" title="run me">this</a> or <svg><a href="/x/" title="run me">k</a></svg> now</p>',
+				'<p>SEE <a href="/es/x/" title="RUN ME">THIS</a> OR <svg><a href="/es/x/" title="run me">k</a></svg> NOW</p>',
+			],
+		];
+	}
+
+	/** @dataProvider identical_tags */
+	public function test_only_the_tag_that_was_meant_is_changed( string $html, string $expected ) {
+		$this->upper();
+		$this->assertSame( $expected, $this->translator()->translate_fragment( $html, 'es', false ) );
+	}
+
+	public function test_changed_tags_follow_a_reordered_translation() {
+		$this->upper_and_reorder();
+		$this->assertSame(
+			'<p>SEE <a href="/es/b/" title="TWO">SECOND</a> AND <a href="/es/a/" title="ONE">FIRST</a> <code><a href="/es/a/" title="one">k</a></code></p>',
+			$this->translator()->translate_fragment(
+				'<p>See <a href="/a/" title="one">first</a> and <a href="/b/" title="two">second</a> <code><a href="/a/" title="one">k</a></code></p>',
+				'es',
+				false
+			)
+		);
+	}
+
+	public function test_identical_tags_stay_identical_without_changes_to_make() {
+		$this->identity();
+		$html = '<p>See <a title="a" href="#x">one</a> and <a title="a" href="#x">one</a> <code><a title="a" href="#x">k</a></code></p>';
+		$this->assertSame( $html, $this->translator()->translate_fragment( $html, 'es', false ) );
+	}
+
+	public function test_link_titles_are_not_touched() {
+		$this->upper();
+		$html = '<link rel="alternate" type="application/rss+xml" title="Site &raquo; Feed" href="/feed/"><link rel="stylesheet" title="Dark mode" href="x.css">';
+		$this->assertSame( $html, $this->translator()->translate_fragment( $html, 'es', false ) );
+		$this->assertSame( [], $this->google_calls() );
+	}
+
+	public function test_addresses_alone_are_not_sent() {
+		$this->upper();
+		$html = '<p>info@example.com <a href="#x">www.example.com/x</a></p><p>https://example.net/a?b=1</p>'
+			. '<p title="sales@example.co.uk">example.org</p><p>(info@example.com) | example.com.</p>';
+		$this->assertSame( $html, $this->translator()->translate_fragment( $html, 'es', false ) );
+		$this->assertSame( [], $this->google_calls() );
+		$this->assertSame( '<p>WRITE TO INFO@EXAMPLE.COM</p>', $this->translator()->translate_fragment( '<p>Write to info@example.com</p>', 'es', false ) );
+		$this->assertSame( '<p>END.NEXT</p>', $this->translator()->translate_fragment( '<p>end.Next</p>', 'es', false ) );
+	}
+
 	public function test_entities_survive_an_identity_translation() {
 		$this->identity();
 		$html = '<p title="A &amp; B &hellip;">Fish &amp; chips &#8211; &quot;good&quot;&nbsp;value</p><select><option>Salt &amp; pepper</option></select>';
@@ -290,6 +367,6 @@ class Test_Translate_Page extends Anchor_Translate_TestCase {
 		fwrite( STDERR, sprintf( "3000 rows: %.3fs\n", $took ) );
 		$this->assertSame( 0, $result['missing'] );
 		$this->assertStringContainsString( '<a href="/es/item/2999/" title="OPEN ITEM">ITEM <b>NUMBER</b> 2999</a>', $result['html'] );
-		$this->assertLessThan( 0.5, $took );
+		$this->assertLessThan( 2.0, $took ); // About 0.45s locally; the room is for slow CI runners.
 	}
 }

@@ -139,6 +139,40 @@ class Test_Translate_Links extends Anchor_Translate_TestCase {
 		$this->assertSame( '<a href="/es/a?s=x%20y">a</a>', str_replace( 'x y', 'x%20y', $this->page( '<a href="/a?s=x y">a</a>' ) ) );
 	}
 
+	public function array_parameters(): array {
+		return [
+			'link'     => [ '<a href="/shop/?f[]=red&amp;f[]=blue">a</a>', '#<a href="/es/shop/\?f(\[\]|%5B%5D)=red(&\#038;|&amp;)f(\[\]|%5B%5D)=blue">a</a>#' ],
+			'form'     => [ '<form action="/search?cat[]=1"></form>', '#<form action="/es/search\?cat(\[\]|%5B%5D)=1"></form>#' ],
+			'fragment' => [ '<a href="/a/#x[1]">a</a>', '#<a href="/es/a/\#x(\[|%5B)1(\]|%5D)">a</a>#' ],
+			'braces'   => [ '<a href="/a/?q=x|y!z*">a</a>', '#<a href="/es/a/\?q=x(\||%7C)y!z\*">a</a>#' ],
+		];
+	}
+
+	/** @dataProvider array_parameters */
+	public function test_urls_wordpress_merely_encodes_are_localised( string $html, string $pattern ) {
+		$_SERVER['REQUEST_URI'] = '/services/';
+		$this->assertMatchesRegularExpression( $pattern, $this->page( $html ) );
+	}
+
+	public function test_a_foreign_base_keeps_same_host_links_on_this_site() {
+		$_SERVER['REQUEST_URI'] = '/services/';
+		$this->assertSame(
+			'<base href="https://cdn.example.net/"><a href="http://example.org/es/about/">a</a><a href="http://example.org/es/b/">b</a><a href="/about/">c</a><a href="?x=1">d</a>',
+			$this->page( '<base href="https://cdn.example.net/"><a href="http://example.org/about/">a</a><a href="//example.org/b/">b</a><a href="/about/">c</a><a href="?x=1">d</a>' )
+		);
+	}
+
+	public function test_an_encoded_first_character_is_a_path_not_a_placeholder() {
+		$this->assertSame( '/es/services/%C3%A9tude/', $this->localize( '%C3%A9tude/' ) );
+		$this->assertSame( '%%permalink%%', $this->localize( '%%permalink%%' ) );
+		$this->assertSame( '%url%', $this->localize( '%url%' ) );
+	}
+
+	public function test_the_default_language_code_is_an_ordinary_slug() {
+		$this->assertSame( '/es/en/about/', $this->localize( '/en/about/' ) );
+		$this->assertSame( 'http://example.org/en/', $this->language()->localize_url( 'http://example.org/en/', 'en' ) );
+	}
+
 	public function test_a_base_element_decides_what_relative_links_mean() {
 		$_SERVER['REQUEST_URI'] = '/services/';
 		$this->assertSame(

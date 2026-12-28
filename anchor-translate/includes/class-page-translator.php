@@ -55,12 +55,12 @@ class Anchor_Translate_Page_Translator {
     private function rebuild( string $html, string $lang, bool $cache_only ): array {
         $scan = $this->scan( $html, $lang );
 
-        $segments = $this->segments( $html, $scan );
+        [ $segments, $marks ] = $this->segments( $html, $scan );
         $bought   = $segments
             ? $this->buyer->translate( $segments, $lang, $cache_only )
             : [ 'found' => [], 'missing' => [], 'blocked' => false ];
 
-        $out = $this->splice( $html, $scan, $bought['found'], $lang );
+        $out = $this->splice( $html, $scan, $bought['found'], $marks, $lang );
 
         return [
             'html'    => '' === $out ? $html : $out,
@@ -97,7 +97,10 @@ class Anchor_Translate_Page_Translator {
         return $home['scheme'] . '://' . $home['host'] . ( isset( $home['port'] ) ? ':' . $home['port'] : '' ) . $uri;
     }
 
-    /** @return Anchor_Translate_Segment[] Keyed by kind and position, so one provider call covers the page. */
+    /**
+     * @return array [ segments, marks ]. Segments are keyed by kind and position, so one provider call covers
+     *         the page. Marks: run number => [ marked tag => [ offset, tag as the page has it ] ].
+     */
     private function segments( string $html, Anchor_Translate_Page_Scan $scan ): array {
         $preserve = self::lines( $this->options['preserve_phrases'] ?? '' );
         // Menus, buttons and labels repeat: read each distinct string once.
@@ -107,8 +110,10 @@ class Anchor_Translate_Page_Translator {
         };
 
         $segments = [];
-        foreach ( $scan->runs as $i => [ $start, $end ] ) {
-            $segments[ 'run' . $i ] = Anchor_Translate_Segment::encode( substr( $html, $start, $end - $start ), $preserve );
+        $marks    = [];
+        foreach ( self::mark( $html, $scan ) as $i => [ $source, $marked ] ) {
+            $segments[ 'run' . $i ] = Anchor_Translate_Segment::encode( $source, $preserve );
+            $marks[ $i ]            = $marked;
         }
         foreach ( $scan->attributes as $i => [ , , $value ] ) {
             $segments[ 'attribute' . $i ] = $plain( $value );
@@ -121,11 +126,48 @@ class Anchor_Translate_Page_Translator {
                 $segments[ 'option' . $start ] = $plain( $option['texts'][0][2] );
             }
         }
-        return $segments;
+        return [ $segments, $marks ];
+    }
+
+    /**
+     * Each sentence's source, with every tag that may be changed made unique by a throwaway attribute. The
+     * translation carries the mark wherever it moves the tag, so the tag can be swapped without touching the
+     * same bytes elsewhere (in another attribute, inside <code>). Attributes are not sent, so nothing about
+     * what is bought changes.
+     *
+     * @return array run number => [ marked source, [ marked tag => [ offset, original tag ] ] ]
+     */
+    private static function mark( string $html, Anchor_Translate_Page_Scan $scan ): array {
+        $name    = ' data-at' . bin2hex( random_bytes( 6 ) ) . '="';
+        $offsets = array_keys( $scan->tags );
+        sort( $offsets );
+
+        $out  = [];
+        $next = 0;
+        foreach ( $scan->runs as $i => [ $start, $end ] ) {
+            while ( $next < count( $offsets ) && $offsets[ $next ] < $start ) {
+                $next++;
+            }
+            $source = '';
+            $marked = [];
+            $at     = $start;
+            for ( ; $next < count( $offsets ) && $offsets[ $next ] < $end; $next++ ) {
+                $offset = $offsets[ $next ];
+                $tag    = $scan->tags[ $offset ]['src'];
+                $split  = 1 + strcspn( $tag, " \t\r\n\f/>", 1 );
+                $mark   = substr( $tag, 0, $split ) . $name . $offset . '"' . substr( $tag, $split );
+
+                $source        .= substr( $html, $at, $offset - $at ) . $mark;
+                $marked[ $mark ] = [ $offset, $tag ];
+                $at              = $offset + strlen( $tag );
+            }
+            $out[ $i ] = [ $source . substr( $html, $at, $end - $at ), $marked ];
+        }
+        return $out;
     }
 
     /** Put translations and changed tags into the original bytes. */
-    private function splice( string $html, Anchor_Translate_Page_Scan $scan, array $found, string $lang ): string {
+    private function splice( string $html, Anchor_Translate_Page_Scan $scan, array $found, array $marks, string $lang ): string {
         $tags = $scan->tags;
         foreach ( $scan->attributes as $i => [ $start, $name, $value ] ) {
             if ( isset( $found[ 'attribute' . $i ] ) && $found[ 'attribute' . $i ] !== $value ) {
@@ -174,43 +216,39 @@ class Anchor_Translate_Page_Translator {
                 }
             }
             if ( $new !== $tag['src'] ) {
-                $edits[ $start ] = [ $start, $start + strlen( $tag['src'] ), $new, $tag['src'] ];
+                $edits[ $start ] = [ $start, $start + strlen( $tag['src'] ), $new ];
             }
         }
-        ksort( $edits );
 
-        return self::join( $html, array_merge( $texts, array_values( $options ), self::sentences( $html, $scan->runs, $found, $edits ), array_values( $edits ) ) );
+        $sentences = self::sentences( $html, $scan->runs, $found, $marks, $edits );
+        return self::join( $html, array_merge( $texts, array_values( $options ), $sentences, array_values( $edits ) ) );
     }
 
     /**
-     * A translated sentence carries the original tags, so changed tags inside it are swapped in the result
-     * and dropped from $edits.
+     * A translated sentence carries the marked tags, so changed tags inside it are written into the result and
+     * dropped from $edits.
      */
-    private static function sentences( string $html, array $runs, array $found, array &$edits ): array {
-        $out     = [];
-        $starts  = array_keys( $edits );
-        $pointer = 0;
+    private static function sentences( string $html, array $runs, array $found, array $marks, array &$edits ): array {
+        $out = [];
         foreach ( $runs as $i => [ $start, $end ] ) {
-            $source = substr( $html, $start, $end - $start );
-            // Keep the page's own spelling (entities and all) when nothing was actually changed.
-            if ( ! isset( $found[ 'run' . $i ] ) || self::decoded( $found[ 'run' . $i ] ) === self::decoded( $source ) ) {
+            if ( ! isset( $found[ 'run' . $i ] ) ) {
                 continue;
             }
-            while ( $pointer < count( $starts ) && $starts[ $pointer ] < $start ) {
-                $pointer++;
+            $unmarked = [];
+            $changed  = [];
+            foreach ( $marks[ $i ] as $mark => [ $offset, $tag ] ) {
+                $unmarked[ $mark ] = $tag;
+                $changed[ $mark ]  = isset( $edits[ $offset ] ) ? $edits[ $offset ][2] : $tag;
             }
-            $swaps = [];
-            for ( ; $pointer < count( $starts ) && $starts[ $pointer ] < $end; $pointer++ ) {
-                $edit                = $edits[ $starts[ $pointer ] ];
-                $swaps[ $edit[3] ] = $edit[2];
-                unset( $edits[ $starts[ $pointer ] ] );
+            // Keep the page's own spelling (entities and all) when nothing was actually changed.
+            $plain = $unmarked ? strtr( $found[ 'run' . $i ], $unmarked ) : $found[ 'run' . $i ];
+            if ( self::decoded( $plain ) === self::decoded( substr( $html, $start, $end - $start ) ) ) {
+                continue;
             }
-            if ( $swaps ) {
-                // Comments map to themselves, so a tag written inside one is not swapped.
-                preg_match_all( '/<!--.*?-->/s', $source, $comments );
-                $swaps += array_combine( $comments[0], $comments[0] );
+            foreach ( $marks[ $i ] as [ $offset ] ) {
+                unset( $edits[ $offset ] );
             }
-            $out[] = [ $start, $end, $swaps ? strtr( $found[ 'run' . $i ], $swaps ) : $found[ 'run' . $i ] ];
+            $out[] = [ $start, $end, $changed ? strtr( $found[ 'run' . $i ], $changed ) : $found[ 'run' . $i ] ];
         }
         return $out;
     }
@@ -275,12 +313,31 @@ class Anchor_Translate_Page_Translator {
         }
         foreach ( $set as $name => $value ) {
             $read = $check->get_attribute( $name );
-            // A space in a URL comes back encoded, which means the same.
-            if ( $read !== $value && ! ( ( 'href' === $name || 'action' === $name ) && $read === str_replace( ' ', '%20', $value ) ) ) {
+            $url  = 'href' === $name || 'action' === $name;
+            if ( $read !== $value && ! ( $url && is_string( $read ) && self::only_encoded( $value, $read ) ) ) {
                 return null;
             }
         }
         return '' === $closer ? $out : substr( $out, 0, -strlen( $closer ) );
+    }
+
+    /**
+     * Whether $url came back with nothing but some characters percent-encoded (spaces, [ and ] in a query),
+     * which addresses the same thing. Characters that give a URL its structure must come back as they were.
+     */
+    private static function only_encoded( string $url, string $read ): bool {
+        $at = 0;
+        for ( $i = 0, $n = strlen( $url ); $i < $n; $i++ ) {
+            $char = $url[ $i ];
+            if ( $char === ( $read[ $at ] ?? '' ) ) {
+                $at++;
+            } elseif ( false === strpos( '%/?#&=+', $char ) && 0 === strcasecmp( substr( $read, $at, 3 ), '%' . bin2hex( $char ) ) ) {
+                $at += 3;
+            } else {
+                return false;
+            }
+        }
+        return strlen( $read ) === $at;
     }
 
     private static function decoded( string $html ): string {

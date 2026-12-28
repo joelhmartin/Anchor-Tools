@@ -222,7 +222,7 @@ class Anchor_Translate_Language {
      * The same page under another language.
      *
      * With $base (the URL of the page the link is on) this is for links: relative URLs are resolved against it
-     * and the result is root-relative. Without it the result is absolute.
+     * and the result is root-relative, unless $base is on another host. Without it the result is absolute.
      *
      * Anything that is not a page of this site comes back exactly as given: other schemes and hosts, paths
      * outside WordPress, WordPress's own endpoints, files, template placeholders. Query and fragment bytes are
@@ -231,7 +231,8 @@ class Anchor_Translate_Language {
     public function localize_url( $url, $lang, $base = '' ) {
         $lang = sanitize_text_field( (string) $lang );
         $link = trim( (string) $url, " \t\n\r\f" );
-        if ( ! $this->is_enabled( $lang ) || '' === $link || false !== strpos( '#%[$<', $link[0] )
+        if ( ! $this->is_enabled( $lang ) || '' === $link || false !== strpos( '#[$<', $link[0] )
+            || preg_match( '#^%(?![0-9a-f]{2})#i', $link )
             || false !== strpbrk( $link, "\\{}\t\n\r" )
             || ( preg_match( '#^[a-z][a-z0-9+.\-]*:#i', $link ) && ! preg_match( '#^https?://#i', $link ) ) ) {
             return $url;
@@ -239,7 +240,13 @@ class Anchor_Translate_Language {
 
         $home   = wp_parse_url( home_url( '/' ) );
         $target = self::split_url( $link );
-        $path   = self::resolve_path( $target, self::split_url( (string) $base ), $home );
+        $from   = self::split_url( (string) $base );
+        // A <base> elsewhere: anything without a host of its own leads there, and ours must keep naming theirs.
+        $elsewhere = null !== $from['authority'] && ! self::is_this_site( $from['authority'], $home );
+        if ( $elsewhere && null === $target['authority'] ) {
+            return $url;
+        }
+        $path = self::resolve_path( $target, $from, $home );
         if ( null === $path ) {
             return $url;
         }
@@ -250,7 +257,7 @@ class Anchor_Translate_Language {
             return $url;
         }
 
-        $origin = '' === (string) $base
+        $origin = '' === (string) $base || $elsewhere
             ? $home['scheme'] . '://' . $home['host'] . ( isset( $home['port'] ) ? ':' . $home['port'] : '' )
             : '';
         return $origin . $path . self::without_tracking( $target['query'] ) . $target['fragment'];
@@ -288,9 +295,6 @@ class Anchor_Translate_Language {
             }
             $path = '' === $path ? '/' : $path;
         } elseif ( '/' !== substr( $path, 0, 1 ) ) {
-            if ( null !== $base['authority'] && ! self::is_this_site( $base['authority'], $home ) ) {
-                return null;
-            }
             $from = '' !== $base['path'] ? $base['path'] : ( $home['path'] ?? '/' );
             if ( '' === $path ) {
                 return $from;
@@ -330,7 +334,7 @@ class Anchor_Translate_Language {
 
         $rest  = ltrim( (string) substr( $path, strlen( $home_path ) ), '/' );
         $parts = explode( '/', $rest, 2 );
-        if ( $this->is_enabled( $parts[0] ) ) {
+        if ( in_array( $parts[0], $this->get_non_default_codes(), true ) ) {
             $rest = ltrim( $parts[1] ?? '', '/' );
         }
         if ( preg_match( Anchor_Translate_Request::RESERVED_PATH, $rest ) ) {

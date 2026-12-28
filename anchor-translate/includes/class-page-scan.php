@@ -343,7 +343,8 @@ class Anchor_Translate_Page_Scan {
             $this->tag( $start, $end );
             $this->options[ $start ] = [ 'has_value' => null !== $this->reader->get_attribute( 'value' ), 'texts' => [], 'mixed' => false ];
         }
-        if ( in_array( $name, self::SEALED, true ) ) {
+        // A <link> title names a feed or stylesheet; nobody reads it on the page.
+        if ( 'link' === $name || in_array( $name, self::SEALED, true ) ) {
             return;
         }
 

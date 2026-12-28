@@ -32,34 +32,20 @@ class Anchor_Translate_Language {
     private $languages;
     private $current;
 
-    /**
-     * Remove attribution-only parameters from a URL, preserving every other
-     * query arg (and their order) plus any fragment.
-     */
-    public static function strip_tracking_params( $url ) {
-        $url = (string) $url;
-        if ( $url === '' || strpos( $url, '?' ) === false ) {
+    /** A URL, or the query on its own ("?a=b"), without attribution args. Every other byte stays as it is. */
+    public static function strip_tracking_params( string $url ): string {
+        if ( ! preg_match( '/^([^?#]*)\?([^#]*)(#.*)?$/s', $url, $m ) ) {
             return $url;
         }
-
-        $parts = wp_parse_url( $url );
-        if ( empty( $parts['query'] ) ) {
+        $pairs = explode( '&', $m[2] );
+        $kept  = array_filter( $pairs, static function ( $pair ) {
+            return ! in_array( urldecode( explode( '=', $pair, 2 )[0] ), self::TRACKING_PARAMS, true );
+        } );
+        if ( count( $kept ) === count( $pairs ) ) {
             return $url;
         }
-
-        parse_str( $parts['query'], $params );
-        foreach ( self::TRACKING_PARAMS as $drop ) {
-            unset( $params[ $drop ] );
-        }
-
-        $base = strtok( $url, '?' );
-        $clean = empty( $params ) ? $base : $base . '?' . http_build_query( $params );
-
-        if ( ! empty( $parts['fragment'] ) ) {
-            $clean .= '#' . $parts['fragment'];
-        }
-
-        return $clean;
+        $query = implode( '&', $kept );
+        return $m[1] . ( '' === $query ? '' : '?' . $query ) . ( $m[3] ?? '' );
     }
 
     public function __construct( array $options ) {
@@ -136,47 +122,7 @@ class Anchor_Translate_Language {
         // Not QUERY_STRING: some servers add the path to it.
         $qs = (string) wp_parse_url( Anchor_Translate_Request::url(), PHP_URL_QUERY );
 
-        return '' === $qs ? $url : $url . self::without_tracking( '?' . $qs );
-    }
-
-    /**
-     * The ONLY query args allowed to survive into a canonical or hreflang.
-     *
-     * Canonicals use an allowlist, not the tracking denylist, because anything
-     * can be appended to a URL: a scraper hitting /es/?foo=1 must not mint a
-     * self-canonicalising duplicate just because "foo" wasn't a known tracking
-     * param. These are the args that genuinely select different content, so a
-     * distinct canonical is correct for them.
-     */
-    public static function canonical_query_allowlist() {
-        return (array) apply_filters(
-            'anchor_translate_canonical_query_allowlist',
-            [ 'page', 'paged', 's' ]
-        );
-    }
-
-    /**
-     * Reduce a URL to its indexable identity: path plus only content-selecting
-     * query args, no fragment.
-     */
-    public static function canonical_url( $url ) {
-        $url   = (string) $url;
-        $base  = strtok( $url, '?' );
-        $parts = wp_parse_url( $url );
-
-        if ( empty( $parts['query'] ) ) {
-            return $base;
-        }
-
-        parse_str( $parts['query'], $params );
-        $keep = [];
-        foreach ( self::canonical_query_allowlist() as $allowed ) {
-            if ( isset( $params[ $allowed ] ) && $params[ $allowed ] !== '' ) {
-                $keep[ $allowed ] = $params[ $allowed ];
-            }
-        }
-
-        return empty( $keep ) ? $base : $base . '?' . http_build_query( $keep );
+        return '' === $qs ? $url : $url . self::strip_tracking_params( '?' . $qs );
     }
 
     public function get_current_url( $lang = null ) {
@@ -226,7 +172,7 @@ class Anchor_Translate_Language {
         $origin = '' === (string) $base || $elsewhere
             ? $home['scheme'] . '://' . $home['host'] . ( isset( $home['port'] ) ? ':' . $home['port'] : '' )
             : '';
-        return $origin . $path . ( $exact ? $target['query'] : self::without_tracking( $target['query'] ) ) . $target['fragment'];
+        return $origin . $path . ( $exact ? $target['query'] : self::strip_tracking_params( $target['query'] ) ) . $target['fragment'];
     }
 
     /** @return array{scheme:string, authority:?string, path:string, query:string, fragment:string} */
@@ -317,21 +263,6 @@ class Anchor_Translate_Language {
         }
 
         return $home_path . ( $this->is_default( $lang ) ? '' : $lang . '/' ) . $rest;
-    }
-
-    /** The query string as it was, unless it carries tracking args. */
-    private static function without_tracking( string $query ): string {
-        if ( '' === $query ) {
-            return '';
-        }
-        $pairs = explode( '&', substr( $query, 1 ) );
-        $kept  = array_filter( $pairs, static function ( $pair ) {
-            return ! in_array( urldecode( explode( '=', $pair, 2 )[0] ), self::TRACKING_PARAMS, true );
-        } );
-        if ( count( $kept ) === count( $pairs ) ) {
-            return $query;
-        }
-        return $kept ? '?' . implode( '&', $kept ) : '';
     }
 
     public function get_non_default_codes() {

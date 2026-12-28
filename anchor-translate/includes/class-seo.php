@@ -110,7 +110,7 @@ class Anchor_Translate_Seo {
             }
             $url = $canonical; // Ours, spelled the way the page itself spells it.
         }
-        return self::without_tracking( $url );
+        return Anchor_Translate_Language::strip_tracking_params( $url );
     }
 
     /** WPML, Polylang, TranslatePress or Weglot: the languages and their hreflang are theirs. */
@@ -284,7 +284,7 @@ class Anchor_Translate_Seo {
         if ( ! is_string( $value ) || '' === trim( $value ) ) {
             return;
         }
-        $url       = self::without_tracking( self::absolute( $value ) );
+        $url       = Anchor_Translate_Language::strip_tracking_params( self::absolute( $value ) );
         $localized = $this->language->localize_url( $url, $lang, '', true );
         if ( $localized !== $url ) {
             $processor->set_attribute( $name, $localized );
@@ -341,24 +341,13 @@ class Anchor_Translate_Seo {
         return WP_Http::make_absolute_url( trim( $url ), Anchor_Translate_Request::url() );
     }
 
-    private static function without_tracking( string $url ): string {
-        [ $base, $query ] = explode( '?', $url, 2 ) + [ 1 => null ];
-        if ( null === $query ) {
-            return $url;
-        }
-        $kept = array_filter( explode( '&', $query ), static function ( $pair ) {
-            return ! in_array( urldecode( explode( '=', $pair, 2 )[0] ), Anchor_Translate_Language::TRACKING_PARAMS, true );
-        } );
-        return $kept ? $base . '?' . implode( '&', $kept ) : $base;
-    }
-
     private static function path( string $url ): string {
         return rtrim( rawurldecode( (string) wp_parse_url( $url, PHP_URL_PATH ) ), '/' );
     }
 
     /** What makes two addresses the same page: host, path and query, whatever the scheme or final slash. */
     private static function identity( string $url ): array {
-        parse_str( (string) wp_parse_url( self::without_tracking( $url ), PHP_URL_QUERY ), $query );
+        parse_str( (string) wp_parse_url( Anchor_Translate_Language::strip_tracking_params( $url ), PHP_URL_QUERY ), $query );
         ksort( $query );
         return [ strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) ), self::path( $url ), $query ];
     }

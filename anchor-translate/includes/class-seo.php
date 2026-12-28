@@ -56,8 +56,10 @@ class Anchor_Translate_Seo {
      * absolute URLs.
      */
     public function print_hreflang(): void {
-        $codes = array_unique( array_merge( [ $this->language->get_default() ], $this->language->get_non_default_codes() ) );
-        $url   = count( $codes ) < 2 ? null : $this->indexable_url();
+        // A code Google does not know has no translated pages to offer.
+        $others = array_filter( $this->language->get_non_default_codes(), [ Anchor_Translate_Target_Codes::class, 'canonical' ] );
+        $codes  = array_unique( array_merge( [ $this->language->get_default() ], $others ) );
+        $url    = count( $codes ) < 2 ? null : $this->indexable_url();
         if ( null === $url ) {
             return;
         }

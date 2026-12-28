@@ -22,7 +22,7 @@ class Test_Translate_Response extends Anchor_Translate_TestCase {
 		parent::set_up();
 		$this->use_real_tables();
 		$this->set_permalink_structure( '/%postname%/' );
-		delete_option( Anchor_Translate_Phrase_Buyer::BREAKER_OPTION );
+		delete_option( Anchor_Translate_Breaker::OPTION );
 		$this->cap( 100000 );
 		$_COOKIE                   = [];
 		$_POST                     = [];
@@ -316,7 +316,7 @@ class Test_Translate_Response extends Anchor_Translate_TestCase {
 	public function test_of_two_simultaneous_first_views_one_buys_and_the_other_redirects() {
 		$url  = $this->a_page();
 		$html = self::html( '<p>Hello there</p>' );
-		$lock = Anchor_Translate_Page_Lock::name( 'es', home_url( substr( $url, 3 ) ) );
+		$lock = Anchor_Translate_Buying_Permit::page_lock( 'es', home_url( substr( $url, 3 ) ) );
 		$this->assertLessThanOrEqual( 64, strlen( $lock ) );
 
 		[ $host, $port ]     = explode( ':', DB_HOST ) + [ '', 3306 ];
@@ -331,6 +331,52 @@ class Test_Translate_Response extends Anchor_Translate_TestCase {
 		$this->assertCount( 1, $this->google_calls() );
 		$this->assertSame( '1', $this->other_visitor->query( "SELECT GET_LOCK('$lock', 0)" )->fetch_row()[0], 'Released afterwards' );
 		$this->assertSame( 'send', $this->visit( $url )->decide( 200, 'text/html', $html )['action'], 'Nothing to buy: no lock needed' );
+	}
+
+	public function test_at_most_two_pages_of_a_site_are_bought_at_the_same_time() {
+		$html = self::html( '<p>Hello there</p>' );
+		[ $host, $port ]     = explode( ':', DB_HOST ) + [ '', 3306 ];
+		$this->other_visitor = new mysqli( $host, DB_USER, DB_PASSWORD, DB_NAME, (int) $port );
+		$ask                 = function ( string $function, string $lock, string $more = '' ) {
+			return $this->other_visitor->query( "SELECT $function('$lock'$more)" )->fetch_row()[0];
+		};
+		[ $one, $two ] = [ Anchor_Translate_Buying_Permit::slot_lock( 1 ), Anchor_Translate_Buying_Permit::slot_lock( 2 ) ];
+		$ask( 'GET_LOCK', $one, ', 0' );
+		$ask( 'GET_LOCK', $two, ', 0' );
+
+		$url     = $this->a_page();
+		$started = microtime( true );
+		$this->assertSame( 'redirect', $this->visit( $url )->decide( 200, 'text/html', $html )['action'] );
+		$this->assertLessThan( 1, microtime( true ) - $started, 'It does not wait.' );
+		$this->assertSame( [], $this->google_calls() );
+		$this->assertSame( '1', $ask( 'IS_FREE_LOCK', Anchor_Translate_Buying_Permit::page_lock( 'es', home_url( substr( $url, 3 ) ) ) ), 'The page is free for the next visitor.' );
+
+		add_filter( 'anchor_translate_buying_slots', static function ( $slots ) {
+			return $slots + 1;
+		} );
+		$this->assertSame( 'send', $this->visit( $url )->decide( 200, 'text/html', $html )['action'], 'The number is a setting.' );
+		remove_all_filters( 'anchor_translate_buying_slots' );
+
+		$ask( 'RELEASE_LOCK', $two );
+		$this->assertSame( 'send', $this->visit( $this->a_page() )->decide( 200, 'text/html', self::html( '<p>Another page</p>' ) )['action'] );
+		$this->assertSame( '1', $ask( 'IS_FREE_LOCK', $two ), 'Released afterwards.' );
+	}
+
+	public function test_the_places_are_released_when_translation_breaks() {
+		$this->stub_google( static function () {
+			throw new RuntimeException( 'broken' );
+		} );
+		remove_all_filters( 'pre_http_request' );
+		add_filter( 'pre_http_request', static function () {
+			throw new RuntimeException( 'broken' );
+		} );
+		$url = $this->a_page();
+		$this->visit( $url )->decide( 200, 'text/html', self::html( '<p>Hello there</p>' ) );
+		[ $host, $port ]     = explode( ':', DB_HOST ) + [ '', 3306 ];
+		$this->other_visitor = new mysqli( $host, DB_USER, DB_PASSWORD, DB_NAME, (int) $port );
+		foreach ( [ Anchor_Translate_Buying_Permit::slot_lock( 1 ), Anchor_Translate_Buying_Permit::page_lock( 'es', home_url( substr( $url, 3 ) ) ) ] as $lock ) {
+			$this->assertSame( '1', $this->other_visitor->query( "SELECT IS_FREE_LOCK('$lock')" )->fetch_row()[0] );
+		}
 	}
 
 	public function test_phrases_bought_while_waiting_for_permission_are_not_bought_again() {

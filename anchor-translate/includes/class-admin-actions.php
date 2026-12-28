@@ -15,9 +15,6 @@ class Anchor_Translate_Admin_Actions {
     const CLEANUP = 'anchor_translate_deactivate_cleanup';
     const REFILL  = 'anchor_translate_refill';
 
-    /** Length of the phrase test_connection() buys. */
-    const TEST_CHARACTERS = 11;
-
     /** Transient prefix, followed by the user ID. */
     const NOTICE = 'anchor_translate_notice_';
 
@@ -62,37 +59,85 @@ class Anchor_Translate_Admin_Actions {
         echo '</div>';
     }
 
+    /** One request per language, so that a code Google refuses shows up beside those that work. */
     public function test_api(): void {
         $this->authorise( self::TEST );
 
         $language = new Anchor_Translate_Language( Anchor_Translate_Module::options() );
         $default  = $language->get_default();
-        $target   = $language->get_non_default_codes()[0] ?? ( 'es' === $default ? 'en' : 'es' );
-        $paused   = Anchor_Translate_Phrase_Buyer::breaker();
-        $result   = ( new Anchor_Translate_Phrase_Buyer() )->test_connection( $default, $target );
+        $targets  = $language->get_non_default_codes() ?: [ 'es' === $default ? 'en' : 'es' ];
+        $before   = self::pauses( $targets );
+        $results  = ( new Anchor_Translate_Phrase_Buyer( $default ) )->test( $targets );
+        $after    = self::pauses( $targets );
 
-        if ( is_wp_error( $result ) ) {
-            $message = self::explain( $result );
-            $now     = Anchor_Translate_Phrase_Buyer::breaker();
-            if ( $now && $now['open'] ) {
-                /* translators: %s: date and time */
-                $message .= ' ' . sprintf( __( 'Translation is also paused until %s.', 'anchor-schema' ), Anchor_Translate_Status_Panel::when( $now['until'] ) );
+        $works    = [];
+        $problems = [];
+        foreach ( $results as $code => $result ) {
+            if ( ! is_wp_error( $result ) ) {
+                $works[] = $code . ': ' . $result;
+            } elseif ( ! empty( $result->get_error_data()['language_only'] ) ) {
+                /* translators: 1: language code, 2: what is wrong */
+                $problems[] = sprintf( __( '%1$s does not work: %2$s', 'anchor-schema' ), $code, self::explain( $result ) );
+            } elseif ( 'anchor_translate_unknown_code' === $result->get_error_code() ) {
+                $problems[] = $result->get_error_message();
+            } else {
+                $problems[] = self::explain( $result );
             }
-            $this->finish( 'error', $message );
         }
-        /* translators: 1: language code, 2: translated words */
-        $message = sprintf( __( 'It works. Google translated “Hello world” into %1$s: %2$s', 'anchor-schema' ), $target, $result );
-        if ( $paused ) {
-            $message .= ' ' . __( 'Translation was paused; the pause has been lifted.', 'anchor-schema' );
+        $message = [];
+        if ( $works ) {
+            /* translators: %s: list such as "es: Hola Mundo; fr: Bonjour le monde" */
+            $message[] = sprintf( $problems ? __( 'These languages work: %s.', 'anchor-schema' ) : __( 'It works. Google translated “Hello world” into %s.', 'anchor-schema' ), implode( '; ', $works ) );
         }
-        $this->finish( 'success', $message );
+        $message = array_merge( $message, $problems );
+        $untried = array_diff( $targets, array_map( 'strval', array_keys( $results ) ) );
+        if ( $untried ) {
+            /* translators: %s: language codes */
+            $message[] = sprintf( __( 'Not tested: %s.', 'anchor-schema' ), implode( ', ', $untried ) );
+        }
+        $this->finish( $problems || $untried ? 'error' : 'success', implode( ' ', array_merge( $message, self::pause_news( $before, $after ) ) ) );
+    }
+
+    /** @return array<string, array> Language code, or '' for the whole site => pause. */
+    private static function pauses( array $codes ): array {
+        $pauses = [ '' => Anchor_Translate_Breaker::state() ];
+        foreach ( $codes as $code ) {
+            $target          = Anchor_Translate_Target_Codes::canonical( $code );
+            $pauses[ $code ] = null === $target ? null : Anchor_Translate_Breaker::state( $target );
+        }
+        return array_filter( $pauses );
+    }
+
+    /** @return string[] Which pauses the test lifted, and which are still on. */
+    private static function pause_news( array $before, array $after ): array {
+        $news   = [];
+        $lifted = array_diff_key( $before, $after );
+        if ( isset( $lifted[''] ) ) {
+            $news[] = __( 'Translation was paused; the pause has been lifted.', 'anchor-schema' );
+            unset( $lifted[''] );
+        }
+        if ( $lifted ) {
+            /* translators: %s: language codes */
+            $news[] = sprintf( __( 'The pause has been lifted for: %s.', 'anchor-schema' ), implode( ', ', array_keys( $lifted ) ) );
+        }
+        foreach ( $after as $code => $pause ) {
+            if ( $pause['open'] ) {
+                $until  = Anchor_Translate_Status_Panel::when( $pause['until'] );
+                $news[] = '' === $code
+                    /* translators: %s: date and time */
+                    ? sprintf( __( 'Translation is also paused until %s.', 'anchor-schema' ), $until )
+                    /* translators: 1: language code, 2: date and time */
+                    : sprintf( __( '%1$s is paused until %2$s.', 'anchor-schema' ), $code, $until );
+            }
+        }
+        return $news;
     }
 
     /** Google's answer in words staff can act on. The key is already removed from the error. */
     private static function explain( WP_Error $error ): string {
         if ( 'anchor_translate_budget' === $error->get_error_code() ) {
             // Refused with room to spare: the ledger could not be written.
-            if ( Anchor_Translate_Spend_Ledger::has_room( self::TEST_CHARACTERS ) ) {
+            if ( Anchor_Translate_Spend_Ledger::has_room( mb_strlen( Anchor_Translate_Phrase_Buyer::TEST_PHRASE ) ) ) {
                 return __( 'The test was not run because the spending record could not be written. Ask your developer or host to check the database.', 'anchor-schema' );
             }
             /* translators: %s: date and time */
@@ -138,7 +183,7 @@ class Anchor_Translate_Admin_Actions {
         Anchor_Translate_Legacy::remove();
         Anchor_Translate_Phrase_Store::clear();
         Anchor_Translate_Large_Pages::clear();
-        delete_option( Anchor_Translate_Phrase_Buyer::BREAKER_OPTION );
+        Anchor_Translate_Breaker::clear_all();
         Anchor_Translate_Cache_Purger::purge_everything();
 
         $this->finish( 'success', __( 'Translation is off and the stored translations are deleted. Addresses such as /es/ no longer show translated pages. Page caches may take a moment to clear.', 'anchor-schema' ) );

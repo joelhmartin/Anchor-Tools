@@ -25,7 +25,7 @@ class Test_Translate_Admin extends Anchor_Translate_TestCase {
 		require_once ABSPATH . 'wp-admin/includes/template.php';
 		$this->use_real_tables();
 		$this->set_permalink_structure( '/%postname%/' );
-		delete_option( Anchor_Translate_Phrase_Buyer::BREAKER_OPTION );
+		delete_option( Anchor_Translate_Breaker::OPTION );
 		delete_option( Anchor_Translate_Large_Pages::OPTION );
 		delete_option( self::OPTION );
 		$GLOBALS['wp_settings_errors'] = [];
@@ -123,7 +123,39 @@ class Test_Translate_Admin extends Anchor_Translate_TestCase {
 		$saved = $this->save( [ 'languages' => $stored ] );
 		$this->assertSame( "en:English\nES:Español\nzh_CN:中文\nde:DE", $saved['languages'] );
 		$this->assertSame( '', $this->messages( 'error' ) );
-		$this->assertStringContainsString( 'not a language code', $this->save( [ 'languages' => "$stored\nFR:Français" ] ) ? $this->messages( 'error' ) : '' );
+	}
+
+	public function test_a_new_code_must_be_one_google_can_translate_into() {
+		foreach ( [ 'mx' => 'es', 'jp' => 'ja', 'cn' => 'zh-CN', 'kr' => 'ko', 'es-MX' => 'es', 'zh-Hans' => 'zh-CN', 'gr' => 'el' ] as $wrong => $right ) {
+			$saved = $this->save( [ 'languages' => "en:English\nes:Español\n$wrong:Name" ] );
+			$this->assertSame( "en:English\nes:Español", $saved['languages'], $wrong );
+			$this->assertStringContainsString( "“{$wrong}”. Did you mean “{$right}”?", $this->messages( 'error' ) );
+		}
+		$this->save( [ 'languages' => "en:English\nqq:Name" ] );
+		$this->assertStringContainsString( 'cannot translate into “qq”.', $this->messages( 'error' ) );
+		$this->assertStringNotContainsString( 'Did you mean', $this->messages( 'error' ) );
+	}
+
+	public function test_breton_is_saved_with_a_hint_that_brazil_is_pt_br() {
+		$this->assertSame( "en:English\nbr:Português", $this->save( [ 'languages' => "en:English\nbr:Português" ] )['languages'] );
+		$this->assertStringContainsString( '“br” is the code for Breton. For Brazilian Portuguese use “pt-BR”.', $this->messages( 'warning' ) );
+	}
+
+	public function test_case_and_underscores_do_not_matter() {
+		$input = [ 'default_language' => 'EN', 'languages' => "EN:English\nPT_br:Português\nZH-tw:中文\npt-BR:Again" ];
+		$saved = $this->save( $input );
+		$this->assertSame( [ 'en', "en:English\npt-BR:Português\nzh-TW:中文" ], [ $saved['default_language'], $saved['languages'] ] );
+		$this->assertStringContainsString( '“PT_br:Português” was saved as “pt-BR:Português”', $this->messages( 'warning' ) );
+		$this->assertStringContainsString( 'already in the list', $this->messages( 'error' ) );
+		$this->assertSame( $saved, $this->save( $saved ), 'Its own output is accepted as it is.' );
+	}
+
+	public function test_a_stored_unknown_code_stays_and_is_reported() {
+		$stored = "en:English\nmx:Español\nes:Español";
+		update_option( self::OPTION, [ 'languages' => $stored ] + self::OPTIONS, false );
+		$this->assertSame( $stored, $this->save( [ 'languages' => $stored ] )['languages'] );
+		$this->assertSame( '', $this->messages( 'error' ) );
+		$this->assertStringContainsString( 'cannot translate into “mx”. Did you mean “es”? Nothing is bought for that language', $this->panel() );
 	}
 
 	public function test_clean_up_does_not_rewrite_the_language_list() {
@@ -333,11 +365,11 @@ class Test_Translate_Admin extends Anchor_Translate_TestCase {
 
 	public function test_the_api_test_reports_success_limit_and_pause() {
 		$this->stub_google( 'strtoupper' );
-		update_option( Anchor_Translate_Phrase_Buyer::BREAKER_OPTION, [ 'until' => time() + 600, 'step' => 600, 'reason' => 'transport' ], false );
+		update_option( Anchor_Translate_Breaker::OPTION, [ 'until' => time() + 600, 'step' => 600, 'reason' => 'transport' ], false );
 		$notice = $this->act( 'test_api', 'anchor_translate_test_api' );
 		$this->assertSame( 'success', $notice['type'] );
 		$this->assertStringContainsString( 'pause has been lifted', $notice['message'] );
-		$this->assertNull( Anchor_Translate_Phrase_Buyer::breaker() );
+		$this->assertNull( Anchor_Translate_Breaker::state() );
 
 		global $wpdb;
 		$wpdb->query( 'DELETE FROM ' . Anchor_Translate_Schema::ledger_table() );
@@ -346,9 +378,42 @@ class Test_Translate_Admin extends Anchor_Translate_TestCase {
 		$this->assertStringContainsString( 'daily character limit', $notice['message'] );
 	}
 
+	public function test_the_api_test_reports_every_language() {
+		update_option( self::OPTION, [ 'languages' => "en:English\nes:Español\nfr:Français\nmx:Mexico" ] + self::OPTIONS, false );
+		$this->stub_google( 'strtoupper' );
+		add_filter( 'pre_http_request', static function ( $pre, $args ) {
+			return 'fr' === json_decode( $args['body'], true )['target']
+				? [ 'headers' => [], 'body' => '{"error":{"code":400,"message":"Invalid Value"}}', 'response' => [ 'code' => 400, 'message' => '' ], 'cookies' => [], 'filename' => null ]
+				: $pre;
+		}, 20, 2 );
+		$pause = [ 'until' => time() + 600, 'step' => 600, 'reason' => 'http_400' ];
+		foreach ( [ '', '_es', '_fr' ] as $scope ) {
+			update_option( 'anchor_translate_breaker' . $scope, $pause, false );
+		}
+		$this->assertStringContainsString( 'Calls to Google for Français', $this->panel() );
+
+		$notice = $this->act( 'test_api', 'anchor_translate_test_api' );
+		$this->assertSame( 'error', $notice['type'] );
+		foreach ( [ 'These languages work: es: HELLO WORLD.', 'fr does not work: Google refused the request (error 400)', 'cannot translate into “mx”', 'the pause has been lifted', 'lifted for: es', 'fr is paused until' ] as $part ) {
+			$this->assertStringContainsString( $part, $notice['message'] );
+		}
+		foreach ( [ '' => false, '_es' => false, '_fr' => true ] as $scope => $stays ) {
+			$this->assertSame( $stays, false !== get_option( 'anchor_translate_breaker' . $scope ), "'$scope'" );
+		}
+	}
+
+	public function test_clean_up_ends_every_pause() {
+		foreach ( [ '', '_es' ] as $scope ) {
+			update_option( 'anchor_translate_breaker' . $scope, [ 'until' => time() + 600, 'step' => 600, 'reason' => 'http_400' ], false );
+		}
+		$this->act( 'deactivate_cleanup', 'anchor_translate_deactivate_cleanup', [ 'confirmed' => '1' ] );
+		$this->assertFalse( get_option( 'anchor_translate_breaker' ) );
+		$this->assertFalse( get_option( 'anchor_translate_breaker_es' ) );
+	}
+
 	public function test_a_failed_test_while_paused_says_so() {
 		$this->google_answers( [ 400, 'API key not valid.' ] );
-		update_option( Anchor_Translate_Phrase_Buyer::BREAKER_OPTION, [ 'until' => time() + 600, 'step' => 600, 'reason' => 'http_400' ], false );
+		update_option( Anchor_Translate_Breaker::OPTION, [ 'until' => time() + 600, 'step' => 600, 'reason' => 'http_400' ], false );
 		$this->assertStringContainsString( 'paused until', $this->act( 'test_api', 'anchor_translate_test_api' )['message'] );
 	}
 
@@ -427,7 +492,7 @@ class Test_Translate_Admin extends Anchor_Translate_TestCase {
 		Anchor_Translate_Spend_Ledger::reserve( 1234 );
 		Anchor_Translate_Phrase_Store::put_many( [ 'Hello' => 'Hola', 'Bye' => 'Adiós', 'Broken' => Anchor_Translate_Segment::REJECTED ], 'es' );
 		$until = time() + 600;
-		update_option( Anchor_Translate_Phrase_Buyer::BREAKER_OPTION, [ 'until' => $until, 'step' => 600, 'reason' => 'http_403' ], false );
+		update_option( Anchor_Translate_Breaker::OPTION, [ 'until' => $until, 'step' => 600, 'reason' => 'http_403' ], false );
 
 		$panel = $this->panel();
 		foreach ( [

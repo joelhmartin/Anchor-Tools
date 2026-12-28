@@ -70,6 +70,12 @@ class Anchor_Translate_Status_Panel {
         if ( ! $ready ) {
             $problems[] = [ 'error', __( 'Nothing is being translated: the translation tables in the database could not be created or updated. Ask your developer or host to check that the database user may create tables.', 'anchor-schema' ) ];
         }
+        foreach ( ( new Anchor_Translate_Language( $this->options ) )->get_non_default_codes() as $code ) {
+            if ( null === Anchor_Translate_Target_Codes::canonical( $code ) ) {
+                /* translators: %s: what is wrong, such as: Google cannot translate into "mx". Did you mean "es"? */
+                $problems[] = [ 'error', sprintf( __( '%s Nothing is bought for that language and search engines are not told about it. Change it in the language list below.', 'anchor-schema' ), Anchor_Translate_Target_Codes::explain( $code ) ) ];
+            }
+        }
         foreach ( $problems as [ $type, $message ] ) {
             printf( '<div class="notice notice-%s inline"><p>%s</p></div>', esc_attr( $type ), esc_html( $message ) );
         }
@@ -116,17 +122,26 @@ class Anchor_Translate_Status_Panel {
     }
 
     private function pause(): void {
-        $state = Anchor_Translate_Phrase_Buyer::breaker();
-        if ( ! $state ) {
-            $value = __( 'Not paused', 'anchor-schema' );
-        } elseif ( $state['open'] ) {
-            /* translators: 1: reason, 2: date and time */
-            $value = sprintf( __( 'Paused because %1$s. They resume at %2$s.', 'anchor-schema' ), self::reason( $state['reason'] ), self::when( (int) $state['until'] ) );
-        } else {
-            /* translators: %s: reason */
-            $value = sprintf( __( 'The last try failed because %s. The next new page will try again.', 'anchor-schema' ), self::reason( $state['reason'] ) );
+        $site = Anchor_Translate_Breaker::state();
+        self::row( __( 'Calls to Google', 'anchor-schema' ), $site ? self::describe( $site, self::reason( $site['reason'] ) ) : __( 'Not paused', 'anchor-schema' ) );
+
+        $language = new Anchor_Translate_Language( $this->options );
+        foreach ( $language->get_non_default_codes() as $code ) {
+            $target = Anchor_Translate_Target_Codes::canonical( $code );
+            $state  = null === $target ? null : Anchor_Translate_Breaker::state( $target );
+            if ( $state ) {
+                /* translators: %s: name of a language */
+                self::row( sprintf( __( 'Calls to Google for %s', 'anchor-schema' ), $language->get_enabled()[ $code ] ), self::describe( $state, __( 'Google refused a request for this language. Use “Test Translation API” to find out why', 'anchor-schema' ) ) );
+            }
         }
-        self::row( __( 'Calls to Google', 'anchor-schema' ), $value );
+    }
+
+    private static function describe( array $state, string $reason ): string {
+        return $state['open']
+            /* translators: 1: reason, 2: date and time */
+            ? sprintf( __( 'Paused because %1$s. They resume at %2$s.', 'anchor-schema' ), $reason, self::when( (int) $state['until'] ) )
+            /* translators: %s: reason */
+            : sprintf( __( 'The last try failed because %s. The next new page will try again.', 'anchor-schema' ), $reason );
     }
 
     private static function reason( string $reason ): string {

@@ -23,7 +23,7 @@ class Anchor_Translate_Response {
     const MAX_BYTES = 4194304;
 
     private $language;
-    private $lock;
+    private $permit;
     private $translator;
     /** @var bool What the visitor sent, judged on arrival: plugins may tidy it away later. */
     private $personal;
@@ -43,8 +43,8 @@ class Anchor_Translate_Response {
     public function __construct( Anchor_Translate_Language $language, array $options ) {
         $this->language   = $language;
         $this->personal   = self::is_personal_request();
-        $this->lock       = new Anchor_Translate_Page_Lock( $language->get_current(), Anchor_Translate_Request::url() );
-        $buyer            = new Anchor_Translate_Phrase_Buyer( $language->get_default(), [ $this->lock, 'claim' ] );
+        $this->permit     = new Anchor_Translate_Buying_Permit( $language->get_current(), Anchor_Translate_Request::url() );
+        $buyer            = new Anchor_Translate_Phrase_Buyer( $language->get_default(), [ $this->permit, 'claim' ] );
         $this->translator = new Anchor_Translate_Page_Translator( $language, $buyer, $options );
         $this->public_page = new Anchor_Translate_Public_Page();
     }
@@ -173,7 +173,7 @@ class Anchor_Translate_Response {
         } catch ( Throwable $e ) {
             return $this->english( $html, $e );
         } finally {
-            $this->lock->release();
+            $this->permit->release();
         }
         if ( $page['failed'] ) {
             if ( ! empty( $page['too_large'] ) && ! $cache_only ) {

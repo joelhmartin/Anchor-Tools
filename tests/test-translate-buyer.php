@@ -14,7 +14,7 @@ class Test_Translate_Buyer extends Anchor_Translate_TestCase {
 		parent::set_up();
 		$this->use_real_tables();
 		$this->status_calls = [];
-		delete_option( Anchor_Translate_Phrase_Buyer::BREAKER_OPTION );
+		delete_option( Anchor_Translate_Breaker::OPTION );
 		$this->cap( 100000 );
 	}
 
@@ -63,9 +63,9 @@ class Test_Translate_Buyer extends Anchor_Translate_TestCase {
 	}
 
 	private function expire_breaker(): void {
-		$state          = get_option( Anchor_Translate_Phrase_Buyer::BREAKER_OPTION );
+		$state          = get_option( Anchor_Translate_Breaker::OPTION );
 		$state['until'] = time() - 1;
-		update_option( Anchor_Translate_Phrase_Buyer::BREAKER_OPTION, $state, false );
+		update_option( Anchor_Translate_Breaker::OPTION, $state, false );
 	}
 
 	public function test_duplicates_are_sent_once_and_a_second_view_is_free() {
@@ -147,7 +147,7 @@ class Test_Translate_Buyer extends Anchor_Translate_TestCase {
 		$this->assertSame( [ 1 ], $result['missing'] );
 		$this->assertCount( 1, $this->google_calls() );
 		$this->assertSame( [ 0 ], array_keys( $this->buy( $page, true )['found'] ) );
-		$this->assertNull( Anchor_Translate_Phrase_Buyer::breaker(), 'A cap is not a fault.' );
+		$this->assertNull( Anchor_Translate_Breaker::state(), 'A cap is not a fault.' );
 	}
 
 	public function test_no_api_key_reserves_nothing_and_leaves_the_breaker_closed() {
@@ -158,7 +158,7 @@ class Test_Translate_Buyer extends Anchor_Translate_TestCase {
 		$this->assertSame( [ 0 ], $result['missing'] );
 		$this->assertSame( [], $this->status_calls );
 		$this->assertSame( 0, $this->spent() );
-		$this->assertNull( Anchor_Translate_Phrase_Buyer::breaker() );
+		$this->assertNull( Anchor_Translate_Breaker::state() );
 	}
 
 	public function failures(): array {
@@ -181,7 +181,7 @@ class Test_Translate_Buyer extends Anchor_Translate_TestCase {
 		$this->assertSame( [ 0 ], $result['missing'] );
 		$this->assertSame( $charged, $this->spent() );
 
-		$state = Anchor_Translate_Phrase_Buyer::breaker();
+		$state = Anchor_Translate_Breaker::state();
 		$this->assertSame( $reason, $state['reason'] );
 		$this->assertTrue( $state['open'] );
 		$this->assertEqualsWithDelta( time() + 300, $state['until'], 5 );
@@ -197,7 +197,7 @@ class Test_Translate_Buyer extends Anchor_Translate_TestCase {
 		$this->buy( [ 'Hello' ] );
 		$this->assertStringNotContainsString( 'test-key', $this->status_calls[0][0] );
 		$this->assertSame( 'test-key', $this->status_calls[0][1]['headers']['X-Goog-Api-Key'] );
-		$this->assertStringNotContainsString( 'test-key', wp_json_encode( get_option( Anchor_Translate_Phrase_Buyer::BREAKER_OPTION ) ) );
+		$this->assertStringNotContainsString( 'test-key', wp_json_encode( get_option( Anchor_Translate_Breaker::OPTION ) ) );
 	}
 
 	public function test_the_breaker_doubles_to_an_hour_and_a_success_clears_it() {
@@ -205,14 +205,14 @@ class Test_Translate_Buyer extends Anchor_Translate_TestCase {
 		foreach ( [ 300, 600, 1200, 2400, 3600, 3600 ] as $i => $step ) {
 			$this->buy( [ 'Hello' ] );
 			$this->assertCount( $i + 1, $this->status_calls, 'One attempt once it expires.' );
-			$this->assertSame( $step, Anchor_Translate_Phrase_Buyer::breaker()['step'] );
+			$this->assertSame( $step, Anchor_Translate_Breaker::state()['step'] );
 			$this->expire_breaker();
 		}
 
 		remove_all_filters( 'pre_http_request' );
 		$this->upper();
 		$this->assertSame( [ 'HELLO' ], $this->buy( [ 'Hello' ] )['found'] );
-		$this->assertNull( Anchor_Translate_Phrase_Buyer::breaker() );
+		$this->assertNull( Anchor_Translate_Breaker::state() );
 	}
 
 	public function test_only_one_request_probes_an_expired_breaker() {
@@ -222,7 +222,7 @@ class Test_Translate_Buyer extends Anchor_Translate_TestCase {
 		$this->expire_breaker();
 
 		$other = new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
-		$this->assertSame( '1', $other->get_var( $other->prepare( 'SELECT GET_LOCK(%s, 0)', Anchor_Translate_Phrase_Buyer::probe_lock() ) ) );
+		$this->assertSame( '1', $other->get_var( $other->prepare( 'SELECT GET_LOCK(%s, 0)', Anchor_Translate_Breaker::trial_lock() ) ) );
 		$result = $this->buy( [ 'Hello' ] );
 		$other->close();
 
@@ -243,7 +243,7 @@ class Test_Translate_Buyer extends Anchor_Translate_TestCase {
 		$this->assertSame( [ 'HELLO' ], $result['found'] );
 		$this->assertSame( [], $result['missing'] );
 		$this->assertTrue( $result['blocked'] );
-		$this->assertSame( 'store', Anchor_Translate_Phrase_Buyer::breaker()['reason'] );
+		$this->assertSame( 'store', Anchor_Translate_Breaker::state()['reason'] );
 	}
 
 	public function test_a_mangled_translation_falls_back_to_text_runs_once() {
@@ -257,7 +257,7 @@ class Test_Translate_Buyer extends Anchor_Translate_TestCase {
 		$this->assertSame( [ 'Call', 'today', 'now' ], $this->google_calls()[1]['q'] );
 		$this->assertSame( [ 'CALL <b>TODAY</b> NOW' ], $this->buy( $page )['found'] );
 		$this->assertCount( 2, $this->google_calls(), 'The assembled result was stored.' );
-		$this->assertNull( Anchor_Translate_Phrase_Buyer::breaker() );
+		$this->assertNull( Anchor_Translate_Breaker::state() );
 	}
 
 	public function test_unbalanced_segments_are_bought_run_by_run() {
@@ -388,11 +388,11 @@ class Test_Translate_Buyer extends Anchor_Translate_TestCase {
 	public function test_a_breaker_opened_by_another_request_stops_this_one_and_stays() {
 		global $wpdb;
 		$this->upper();
-		$this->assertNull( Anchor_Translate_Phrase_Buyer::breaker() ); // Cached as absent, as in a live request.
+		$this->assertNull( Anchor_Translate_Breaker::state() ); // Cached as absent, as in a live request.
 		$other = static function ( $pre ) use ( $wpdb ) {
 			$wpdb->query( $wpdb->prepare(
 				"INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')",
-				Anchor_Translate_Phrase_Buyer::BREAKER_OPTION,
+				Anchor_Translate_Breaker::OPTION,
 				serialize( [ 'until' => time() + 900, 'step' => 900, 'reason' => 'http_500' ] )
 			) );
 			return $pre;
@@ -403,14 +403,14 @@ class Test_Translate_Buyer extends Anchor_Translate_TestCase {
 
 		$this->assertCount( 1, $this->google_calls() );
 		$this->assertTrue( $result['blocked'] );
-		wp_cache_delete( Anchor_Translate_Phrase_Buyer::BREAKER_OPTION, 'options' );
+		wp_cache_delete( Anchor_Translate_Breaker::OPTION, 'options' );
 		wp_cache_delete( 'notoptions', 'options' );
-		$this->assertSame( 900, Anchor_Translate_Phrase_Buyer::breaker()['step'] );
+		$this->assertSame( 900, Anchor_Translate_Breaker::state()['step'] );
 	}
 
 	public function test_a_storage_failure_after_a_good_purchase_still_doubles_the_breaker() {
 		$this->mangle();
-		update_option( Anchor_Translate_Phrase_Buyer::BREAKER_OPTION, [ 'until' => time() - 1, 'step' => 300, 'reason' => 'store' ], false );
+		update_option( Anchor_Translate_Breaker::OPTION, [ 'until' => time() - 1, 'step' => 300, 'reason' => 'store' ], false );
 		$break = static function ( $query ) {
 			return 0 === strpos( $query, 'REPLACE INTO ' ) && false !== strpos( $query, '<b id=' ) ? 'REPLACE INTO nowhere_at_all VALUES (1)' : $query;
 		};
@@ -420,7 +420,7 @@ class Test_Translate_Buyer extends Anchor_Translate_TestCase {
 
 		$this->assertTrue( $result['blocked'] );
 		$this->assertSame( [ 'CALL <b>TODAY</b> NOW' ], $result['found'] );
-		$this->assertSame( 600, Anchor_Translate_Phrase_Buyer::breaker()['step'] );
+		$this->assertSame( 600, Anchor_Translate_Breaker::state()['step'] );
 	}
 
 	public function test_the_part_of_a_batch_that_fits_the_budget_is_bought() {
@@ -450,37 +450,279 @@ class Test_Translate_Buyer extends Anchor_Translate_TestCase {
 		$this->assertSame( [], $this->google_calls() );
 	}
 
-	public function test_connection_always_asks_google_and_is_metered() {
-		$this->upper();
-		update_option( Anchor_Translate_Phrase_Buyer::BREAKER_OPTION, [ 'until' => time() + 900, 'step' => 900, 'reason' => 'http_500' ], false );
-		Anchor_Translate_Phrase_Store::put_many( [ 'Hello world' => 'stale' ], 'es' );
-
-		$buyer = new Anchor_Translate_Phrase_Buyer();
-		$this->assertSame( 'HELLO WORLD', $buyer->test_connection( 'en', 'es' ) );
-		$this->assertSame( 'HELLO WORLD', $buyer->test_connection( 'en', 'es' ) );
-		$this->assertCount( 2, $this->google_calls() );
-		$this->assertSame( 22, $this->spent() );
-		$this->assertNull( Anchor_Translate_Phrase_Buyer::breaker() );
+	private function test_api( array $targets ): array {
+		return ( new Anchor_Translate_Phrase_Buyer( 'en' ) )->test( $targets );
 	}
 
-	public function test_connection_errors_never_contain_the_key() {
+	private function pause( string $option, string $reason = 'http_500' ): void {
+		update_option( $option, [ 'until' => time() + 900, 'step' => 900, 'reason' => $reason ], false );
+	}
+
+	public function test_the_api_test_always_asks_google_and_is_metered() {
+		$this->upper();
+		$this->pause( 'anchor_translate_breaker' );
+		Anchor_Translate_Phrase_Store::put_many( [ 'Hello world' => 'stale' ], 'es' );
+
+		$this->assertSame( [ 'es' => 'HELLO WORLD' ], $this->test_api( [ 'es' ] ) );
+		$this->assertSame( [ 'es' => 'HELLO WORLD' ], $this->test_api( [ 'es' ] ) );
+		$this->assertCount( 2, $this->google_calls() );
+		$this->assertSame( 22, $this->spent() );
+		$this->assertNull( Anchor_Translate_Breaker::state() );
+	}
+
+	public function test_api_test_errors_never_contain_the_key() {
 		foreach ( [ 403, 500, 0, 200 ] as $status ) {
 			$this->stub_status( $status );
-			$error = ( new Anchor_Translate_Phrase_Buyer() )->test_connection( 'en', 'es' );
+			$error = $this->test_api( [ 'es' ] )['es'];
 			$this->assertWPError( $error );
 			$this->assertStringNotContainsString( 'test-key', wp_json_encode( [ $error->get_error_messages(), $error->get_error_data() ] ) );
 		}
-		$this->assertNull( Anchor_Translate_Phrase_Buyer::breaker(), 'A test never takes the site down.' );
+		$this->assertNull( Anchor_Translate_Breaker::state(), 'A test never takes the site down.' );
 		$this->assertSame( 33, $this->spent(), 'Only the 403 is refunded.' );
 	}
 
-	public function test_connection_without_a_key_or_budget() {
+	public function test_the_api_test_without_a_key_or_budget() {
 		$this->stub_status( 200 );
 		$this->cap( 0 );
-		$this->assertWPError( ( new Anchor_Translate_Phrase_Buyer() )->test_connection( 'en', 'es' ) );
+		$this->assertWPError( $this->test_api( [ 'es' ] )['es'] );
 		$this->set_key( '' );
-		$this->assertWPError( ( new Anchor_Translate_Phrase_Buyer() )->test_connection( 'en', 'es' ) );
+		$this->assertWPError( $this->test_api( [ 'es' ] )['es'] );
 		$this->assertSame( [], $this->status_calls );
+	}
+
+	/* ------------------------------------------------------------- one language at a time */
+
+	/** Google knows every language but these, for which it answers as given. */
+	private function refuse( array $bodies ): void {
+		$this->upper();
+		add_filter( 'pre_http_request', function ( $pre, $args ) use ( $bodies ) {
+			$target = json_decode( $args['body'], true )['target'];
+			return isset( $bodies[ $target ] ) ? [ 'headers' => [], 'body' => $bodies[ $target ], 'response' => [ 'code' => 400, 'message' => '' ], 'cookies' => [], 'filename' => null ] : $pre;
+		}, 20, 2 );
+	}
+
+	const REFUSED_LANGUAGE = '{"error":{"code":400,"message":"Invalid Value","errors":[{"message":"Invalid Value","domain":"global","reason":"invalid"}]}}';
+
+	private function buy_in( string $lang, string $text ): array {
+		return ( new Anchor_Translate_Phrase_Buyer( 'en' ) )->translate( [ Anchor_Translate_Segment::encode( $text, [] ) ], $lang, false );
+	}
+
+	public function test_a_refused_language_pauses_only_itself() {
+		$this->refuse( [ 'fr' => self::REFUSED_LANGUAGE ] );
+		$this->assertTrue( $this->buy_in( 'fr', 'Hello' )['blocked'] );
+		$this->assertFalse( get_option( 'anchor_translate_breaker' ), 'The site goes on buying.' );
+		$this->assertSame( [ 'HELLO' ], $this->buy_in( 'es', 'Hello' )['found'] );
+
+		$calls = count( $this->google_calls() );
+		$this->assertTrue( $this->buy_in( 'fr', 'Hello' )['blocked'] );
+		$this->assertCount( $calls, $this->google_calls(), 'French is paused.' );
+		$this->assertSame( 5, $this->spent(), 'The refusal was not billed.' );
+		$this->assertSame( 300, get_option( 'anchor_translate_breaker_fr' )['step'] );
+	}
+
+	public function test_a_languages_pause_doubles_and_ends_like_the_sites() {
+		$this->refuse( [ 'fr' => self::REFUSED_LANGUAGE ] );
+		foreach ( [ 300, 600 ] as $step ) {
+			$this->buy_in( 'fr', 'Hello' );
+			$state = get_option( 'anchor_translate_breaker_fr' );
+			$this->assertSame( $step, $state['step'] );
+			update_option( 'anchor_translate_breaker_fr', [ 'until' => time() - 1 ] + $state, false );
+		}
+		remove_all_filters( 'pre_http_request' );
+		$this->upper();
+		$this->assertSame( [ 'HELLO' ], $this->buy_in( 'fr', 'Hello' )['found'] );
+		$this->assertFalse( get_option( 'anchor_translate_breaker_fr' ) );
+	}
+
+	public function account_errors(): array {
+		return [
+			'details'        => [ '{"error":{"code":400,"message":"Bad","status":"INVALID_ARGUMENT","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"API_KEY_INVALID","domain":"googleapis.com"}]}}' ],
+			'older format'   => [ '{"error":{"code":400,"message":"Bad Request","errors":[{"domain":"usageLimits","reason":"keyInvalid","message":"Bad Request"}]}}' ],
+			'expired'        => [ '{"error":{"code":400,"message":"Bad Request","errors":[{"domain":"usageLimits","reason":"keyExpired"}]}}' ],
+			'only a message' => [ '{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","errors":[{"reason":"badRequest"}]}}' ],
+		];
+	}
+
+	/** @dataProvider account_errors */
+	public function test_a_refused_key_is_a_400_that_pauses_everything( string $body ) {
+		$this->refuse( [ 'fr' => $body ] );
+		$this->buy_in( 'fr', 'Hello' );
+		$this->assertSame( 'http_400', get_option( 'anchor_translate_breaker' )['reason'] );
+		$this->assertFalse( get_option( 'anchor_translate_breaker_fr' ) );
+		$this->assertTrue( $this->buy_in( 'es', 'Hello' )['blocked'] );
+		$this->assertCount( 1, $this->google_calls() );
+	}
+
+	public function test_a_400_nobody_can_read_pauses_only_its_language() {
+		foreach ( [ 'fr' => '<html>', 'de' => '{"error":"x"}', 'it' => '{"error":{"message":["x"],"errors":"x","details":[1]}}' ] as $lang => $body ) {
+			$this->refuse( [ $lang => $body ] );
+			$this->assertTrue( $this->buy_in( $lang, 'Hello' )['blocked'] );
+			$this->assertFalse( get_option( 'anchor_translate_breaker' ), $lang );
+			$this->assertNotFalse( get_option( "anchor_translate_breaker_$lang" ), $lang );
+		}
+	}
+
+	public function test_a_code_google_does_not_know_is_never_bought() {
+		$this->upper();
+		$this->assertTrue( $this->buy_in( 'mx', 'Hello' )['blocked'] );
+		$this->assertSame( [], $this->google_calls() );
+		$this->assertSame( [ 'HELLO' ], $this->buy_in( 'zh_CN', 'Hello' )['found'], 'An odd spelling of a known one is.' );
+		$this->assertSame( 'zh-CN', $this->google_calls()[0]['target'] );
+		( new Anchor_Translate_Phrase_Buyer( 'en-US' ) )->translate( [ Anchor_Translate_Segment::encode( 'Bye', [] ) ], 'es', false );
+		$this->assertArrayNotHasKey( 'source', $this->google_calls()[1], 'Google is left to detect it.' );
+	}
+
+	public function test_the_api_test_lifts_only_the_pauses_it_proved_wrong() {
+		$this->refuse( [ 'fr' => self::REFUSED_LANGUAGE ] );
+		foreach ( [ '', '_es', '_fr', '_de' ] as $scope ) {
+			$this->pause( 'anchor_translate_breaker' . $scope );
+		}
+		$results = $this->test_api( [ 'mx', 'fr', 'es' ] );
+		$this->assertSame( [ 'mx', 'fr', 'es' ], array_keys( $results ) );
+		$this->assertWPError( $results['mx'] );
+		$this->assertWPError( $results['fr'] );
+		$this->assertSame( 'HELLO WORLD', $results['es'] );
+		$this->assertCount( 2, $this->google_calls(), 'mx is known to be wrong.' );
+		foreach ( [ '' => false, '_es' => false, '_fr' => true, '_de' => true ] as $scope => $stays ) {
+			$this->assertSame( $stays, false !== get_option( 'anchor_translate_breaker' . $scope ), "'$scope'" );
+		}
+	}
+
+	public function test_a_storage_pause_is_lifted_only_when_storing_works() {
+		$this->upper();
+		$this->pause( 'anchor_translate_breaker', 'store' );
+		$break = static function ( $query ) {
+			return 0 === strpos( $query, 'REPLACE INTO ' ) ? 'REPLACE INTO nowhere_at_all VALUES (1)' : $query;
+		};
+		add_filter( 'query', $break );
+		$this->test_api( [ 'es' ] );
+		remove_filter( 'query', $break );
+		$this->assertNotNull( Anchor_Translate_Breaker::state() );
+		$this->test_api( [ 'es' ] );
+		$this->assertNull( Anchor_Translate_Breaker::state() );
+	}
+
+	public function test_the_api_test_stops_at_a_fault_of_the_account_and_at_the_budget() {
+		$this->stub_status( 403 );
+		$this->pause( 'anchor_translate_breaker' );
+		$this->assertSame( [ 'es' ], array_keys( $this->test_api( [ 'es', 'fr', 'de' ] ) ) );
+		$this->assertCount( 1, $this->status_calls );
+		$this->assertNotNull( Anchor_Translate_Breaker::state() );
+
+		remove_all_filters( 'pre_http_request' );
+		$this->upper();
+		$this->cap( 25 );
+		$results = $this->test_api( [ 'es', 'fr', 'de', 'it' ] );
+		$this->assertSame( 'anchor_translate_budget', $results['de']->get_error_code() );
+		$this->assertArrayNotHasKey( 'it', $results );
+		$this->assertSame( 22, $this->spent() );
+	}
+
+	/* ------------------------------------------------------------------ time */
+
+	/** Google takes this long, and gives up when the caller would. */
+	private function slow( float $seconds, array &$timeouts = [] ): void {
+		add_filter( 'pre_http_request', static function ( $pre, $args ) use ( $seconds, &$timeouts ) {
+			$timeouts[] = $args['timeout'];
+			usleep( (int) ( 1e6 * min( $seconds, $args['timeout'] ) ) );
+			return $seconds > $args['timeout'] ? new WP_Error( 'http_request_failed', 'cURL error 28: timed out' ) : $pre;
+		}, 20, 2 );
+	}
+
+	private function seconds( float $seconds ): void {
+		add_filter( 'anchor_translate_buying_seconds', static function () use ( $seconds ) {
+			return $seconds;
+		} );
+	}
+
+	/** Each a request of its own. */
+	private function long_paragraphs( int $count ): array {
+		return array_map( static function ( $i ) {
+			return "Paragraph $i " . str_repeat( 'a', 4000 );
+		}, range( 1, $count ) );
+	}
+
+	public function test_a_page_view_stops_buying_in_time_and_every_visit_makes_progress() {
+		$this->upper();
+		$timeouts = [];
+		$this->slow( 0.8, $timeouts );
+		$this->seconds( 3 );
+		$page    = $this->long_paragraphs( 5 );
+		$missing = [];
+		for ( $visit = 1; $visit <= 3; $visit++ ) {
+			$started   = microtime( true );
+			$result    = $this->buy( $page );
+			$missing[] = count( $result['missing'] );
+			$this->assertLessThan( 3, microtime( true ) - $started );
+			$this->assertSame( (bool) $result['missing'], $result['blocked'] );
+		}
+		$this->assertSame( [ 3, 1, 0 ], $missing );
+		$this->assertCount( 5, $timeouts, 'Nothing is bought twice.' );
+		$this->assertLessThanOrEqual( 3, max( $timeouts ) );
+		$this->assertNull( Anchor_Translate_Breaker::state(), 'Running out of time is not a fault.' );
+	}
+
+	public function test_the_time_limit_covers_all_calls_of_one_page_view() {
+		$this->upper();
+		$this->slow( 0.8 );
+		$this->seconds( 2.5 );
+		$buyer = new Anchor_Translate_Phrase_Buyer( 'en' );
+		foreach ( $this->long_paragraphs( 2 ) as $i => $text ) {
+			$result = $buyer->translate( [ Anchor_Translate_Segment::encode( $text, [] ) ], 'es', false );
+			$this->assertSame( (bool) $i, $result['blocked'] );
+		}
+	}
+
+	public function test_the_defaults_are_eight_seconds_in_all_and_six_for_one_request() {
+		$this->upper();
+		$timeouts = [];
+		$this->slow( 0, $timeouts );
+		$this->buy( [ 'Hello' ] );
+		$this->assertEqualsWithDelta( 6, $timeouts[0], 0.01 );
+		$seen = 0;
+		add_filter( 'anchor_translate_buying_seconds', static function ( $seconds ) use ( &$seen ) {
+			$seen = $seconds;
+			return 1.5;
+		} );
+		$this->buy( [ 'Bye' ] );
+		$this->assertSame( 8, $seen );
+		$this->assertEqualsWithDelta( 1.5, $timeouts[1], 0.2 );
+	}
+
+	public function test_a_hang_pauses_at_once_and_stays_counted() {
+		$this->upper();
+		$timeouts = [];
+		$this->slow( 60, $timeouts );
+		$this->seconds( 1 );
+		$this->assertTrue( $this->buy( $this->long_paragraphs( 3 ) )['blocked'] );
+		$this->assertCount( 1, $timeouts );
+		$this->assertSame( 'transport', Anchor_Translate_Breaker::state()['reason'] );
+		$this->assertGreaterThan( 4000, $this->spent(), 'Google may bill it.' );
+		$this->buy( [ 'Hello' ] );
+		$this->assertCount( 1, $timeouts );
+	}
+
+	public function test_a_server_that_never_answers_or_never_connects_is_given_up_on() {
+		$silent = stream_socket_server( 'tcp://127.0.0.1:0' ); // Accepts connections and says nothing.
+		$to     = 'http://' . stream_socket_get_name( $silent, false ) . '/';
+		$this->set_key( 'test-key' );
+		$this->seconds( 1 );
+		$connect = null;
+		add_action( 'requests-requests.before_request', static function ( &$url, &$headers, &$data, &$type, &$options ) use ( &$connect ) {
+			$connect = $options['connect_timeout'];
+		}, 20, 5 );
+		$instead = static function ( $pre, $args, $url ) use ( &$instead, $to ) {
+			remove_filter( 'pre_http_request', $instead );
+			return wp_remote_post( $to, $args );
+		};
+		add_filter( 'pre_http_request', $instead, 10, 3 );
+		$started = microtime( true );
+		$this->assertTrue( $this->buy( [ 'Hello' ] )['blocked'] );
+		$this->assertLessThan( 2, microtime( true ) - $started );
+		$this->assertSame( 2, $connect );
+		$this->assertSame( 'transport', Anchor_Translate_Breaker::state()['reason'] );
+		$this->assertFalse( has_action( 'requests-requests.before_request', [ 'Anchor_Translate_Phrase_Buyer', 'limit_connecting' ] ), 'Other requests keep their own.' );
+		fclose( $silent );
 	}
 
 	public function test_a_link_inside_a_link_completes_and_is_then_free() {

@@ -4,8 +4,11 @@
  * Google Cloud Translation API.
  *
  * Money rules: characters are reserved in the ledger before each request; bought phrases are stored batch by
- * batch; and after any fault (request, response or storage) a breaker stops all buying, so a broken site
- * cannot pay for the same text on every view. Nothing logged here contains page text or the key.
+ * batch; and after any fault (request, response or storage) a breaker (Anchor_Translate_Breaker) stops buying, so a
+ * broken site cannot pay for the same text on every view. Nothing logged here contains page text or the key.
+ *
+ * Time rules: this runs while a visitor waits and keeps a PHP worker busy, so there is a limit to how long one page
+ * view may go on buying. What was bought by then is kept, and the next visit continues.
  */
 
 if ( ! defined( 'ABSPATH' ) ) exit;
@@ -20,10 +23,26 @@ class Anchor_Translate_Phrase_Buyer {
     /** Request body. A single string that cannot fit is never sent. */
     const BATCH_BYTES = 90000;
 
-    /** [ 'until' => int, 'step' => seconds, 'reason' => string ] */
-    const BREAKER_OPTION = 'anchor_translate_breaker';
-    const BREAKER_FIRST  = 300;
-    const BREAKER_MAX    = 3600;
+    /** Seconds one page view may spend buying, all requests together. */
+    const PAGE_SECONDS = 8;
+    /** Seconds for one request at most, and for connecting. */
+    const REQUEST_SECONDS = 6;
+    const CONNECT_SECONDS = 2;
+    /** No further request is started with less than this left: Google would be billing for an answer nobody reads. */
+    const LAST_START = 2;
+
+    /** Seconds the settings screen's test may take, all languages together. */
+    const TEST_SECONDS = 20;
+    /** What the test buys in each language. */
+    const TEST_PHRASE = 'Hello world';
+
+    /** Reasons in Google's older error format that are about the key or the account, never about the language. */
+    const ACCOUNT_REASONS = [
+        'keyinvalid', 'keyexpired', 'accessnotconfigured', 'forbidden', 'iprefererblocked', 'billingnotenabled',
+        'dailylimitexceeded', 'dailylimitexceededunreg', 'ratelimitexceeded', 'ratelimitexceededunreg',
+        'userratelimitexceeded', 'userratelimitexceededunreg', 'quotaexceeded', 'servicelimitexceeded',
+        'variabletermlimitexceeded',
+    ];
 
     private $source;
     /** @var callable|null */
@@ -33,10 +52,18 @@ class Anchor_Translate_Phrase_Buyer {
     private $rejected = [];
     /** @var array wire => translation usable in this call. */
     private $have = [];
-    /** @var array|null Breaker bookkeeping for the one attempt a translate() call makes. */
+    /** @var array|null The one attempt a translate() call makes: key, target, start time, both breakers. */
     private $attempt = null;
+    /** @var float Seconds spent buying by earlier calls. */
+    private $used = 0.0;
+    /** @var float The longest request so far, in seconds. */
+    private $longest = 0.0;
+    /** @var float|null Seconds this object may buy for. Null until the first purchase. */
+    private $allowed = null;
 
     /**
+     * One object serves one page view.
+     *
      * @param string        $source  Language of the site's own text; empty lets Google detect it.
      * @param callable|null $may_buy Asked once per translate() call, just before its first paid request. False
      *                               counts as blocked.
@@ -52,8 +79,8 @@ class Anchor_Translate_Phrase_Buyer {
      * @return array{found: array<int|string,string>, missing: array, blocked: bool}
      *         found: key => decoded output. missing: keys without a translation. A segment that is not
      *         translatable() is in neither: keep the original. blocked: something to buy was refused or
-     *         buying stopped (cap, breaker, lock, no key, error). A string too large to ever buy is only
-     *         missing, so it cannot block its page forever.
+     *         buying stopped (cap, breaker, lock, time, no key, unknown language, error). A string too large to
+     *         ever buy is only missing, so it cannot block its page forever.
      */
     public function translate( array $segments, string $lang, bool $cache_only ): array {
         $this->blocked  = false;
@@ -166,7 +193,7 @@ class Anchor_Translate_Phrase_Buyer {
     private function buy( array $wanted, string $lang ): void {
         $batches = $this->blocked ? [] : $this->batches( array_map( 'strval', array_keys( $wanted ) ), $lang );
         $first   = null === $this->attempt;
-        if ( ! $batches || ! $this->begin_attempt() ) {
+        if ( ! $batches || ! $this->begin_attempt( $lang ) ) {
             return;
         }
         if ( $first ) {
@@ -174,8 +201,7 @@ class Anchor_Translate_Phrase_Buyer {
         }
         foreach ( $batches as $batch ) {
             Anchor_Translate_Memory::check();
-            $now = self::fresh_breaker();
-            if ( $this->blocked || ( $now && $now['open'] ) ) {
+            if ( $this->blocked || $this->attempt['site']->is_open() || $this->attempt['language']->is_open() ) {
                 $this->blocked = true;
                 return;
             }
@@ -200,59 +226,77 @@ class Anchor_Translate_Phrase_Buyer {
     }
 
     /**
-     * One translate() call is one attempt as far as the breaker is concerned: it remembers what the breaker
-     * said before the first request, and only end_attempt() may clear it.
+     * One translate() call is one attempt as far as the breakers are concerned: only end_attempt() may clear them.
      *
      * @return bool False when nothing may be bought.
      */
-    private function begin_attempt(): bool {
+    private function begin_attempt( string $lang ): bool {
         if ( $this->attempt ) {
             return true;
         }
-        $key = self::api_key();
-        if ( '' === $key || ! Anchor_Translate_Schema::maybe_install() ) {
-            $this->blocked = true;
+        $this->blocked = true;
+        $started       = microtime( true );
+        $key           = self::api_key();
+        $target        = Anchor_Translate_Target_Codes::canonical( $lang );
+        if ( '' === $key || null === $target || ! Anchor_Translate_Schema::maybe_install() ) {
             return false;
         }
-        $state = self::fresh_breaker();
-        if ( ( $state && $state['open'] ) || ( $this->may_buy && ! ( $this->may_buy )() ) ) {
-            $this->blocked = true;
+        $site     = new Anchor_Translate_Breaker();
+        $language = new Anchor_Translate_Breaker( $target );
+        if ( ! $site->enter() ) {
             return false;
         }
-        $probe = null !== $state;
-        if ( $probe ) {
-            if ( ! $this->claim_probe() ) {
-                $this->blocked = true;
-                return false;
-            }
-            $state = self::breaker(); // Re-read by claim_probe().
+        if ( ! $language->enter() ) {
+            $site->leave( false );
+            return false;
         }
-        $this->attempt = [ 'key' => $key, 'breaker' => $state, 'probe' => $probe, 'succeeded' => false, 'faulted' => false ];
+        if ( $this->may_buy && ! ( $this->may_buy )() ) {
+            $language->leave( false );
+            $site->leave( false );
+            return false;
+        }
+        $this->attempt = [ 'key' => $key, 'target' => $target, 'site' => $site, 'language' => $language, 'started' => $started, 'succeeded' => false ];
+        $this->blocked = false;
         return true;
     }
 
     private function end_attempt(): void {
         $attempt       = $this->attempt;
         $this->attempt = null;
-        if ( ! $attempt ) {
-            return;
-        }
-        // Clear only the expired breaker this attempt started under, never one another request opened since.
-        if ( $attempt['succeeded'] && ! $attempt['faulted'] && $attempt['breaker'] && self::fresh_breaker() === $attempt['breaker'] ) {
-            delete_option( self::BREAKER_OPTION );
-        }
-        if ( $attempt['probe'] ) {
-            $this->release_probe();
+        if ( $attempt ) {
+            $this->used += microtime( true ) - $attempt['started'];
+            $attempt['language']->leave( $attempt['succeeded'] );
+            $attempt['site']->leave( $attempt['succeeded'] );
         }
     }
 
-    /** Stop buying and open the breaker. */
-    private function fault( string $reason ): void {
+    /** Stop buying and pause: this language only, or everything. */
+    private function fault( string $reason, bool $language_only = false ): void {
         $this->blocked = true;
-        if ( $this->attempt ) {
-            $this->attempt['faulted'] = true;
+        // Storing can also fail without a purchase, when there is no attempt.
+        $breaker = $this->attempt[ $language_only ? 'language' : 'site' ] ?? new Anchor_Translate_Breaker();
+        $breaker->open( $reason );
+    }
+
+    /** Seconds left to buy in. */
+    private function time_left(): float {
+        if ( null === $this->allowed ) {
+            /**
+             * Seconds one page view may spend buying translations while the visitor waits.
+             *
+             * @param float $seconds Default 8. At least 1.
+             */
+            $this->allowed = max( 1.0, (float) apply_filters( 'anchor_translate_buying_seconds', self::PAGE_SECONDS ) );
         }
-        $this->open_breaker( $reason );
+        return $this->allowed - $this->used - ( $this->attempt ? microtime( true ) - $this->attempt['started'] : 0 );
+    }
+
+    /**
+     * Whether there is time for another request. The first one always gets its chance, so every visit makes progress;
+     * a later one is only started when it can be expected to finish, going by the slowest so far.
+     */
+    private function has_time(): bool {
+        return ! $this->longest || $this->time_left() >= max( self::LAST_START, 1.5 * $this->longest );
     }
 
     /**
@@ -262,7 +306,7 @@ class Anchor_Translate_Phrase_Buyer {
     private function batches( array $wires, string $lang ): array {
         $limit     = Anchor_Translate_Spend_Ledger::limit();
         $max_chars = $limit > 0 ? min( self::BATCH_CHARS, $limit ) : self::BATCH_CHARS;
-        $envelope  = strlen( $this->body( [], $lang ) );
+        $envelope  = strlen( $this->body( [], (string) Anchor_Translate_Target_Codes::canonical( $lang ) ) );
 
         $batches = [];
         $batch   = [];
@@ -292,10 +336,14 @@ class Anchor_Translate_Phrase_Buyer {
     }
 
     private function buy_batch( array $batch, array $wanted, string $lang ): void {
-        $rows = $this->paid_request( $batch, $lang, $this->attempt['key'] );
+        if ( ! $this->has_time() ) {
+            $this->blocked = true;
+            return;
+        }
+        $rows = $this->paid_request( $batch, $this->attempt['target'], $this->attempt['key'] );
         if ( is_wp_error( $rows ) ) {
             if ( 'anchor_translate_budget' !== $rows->get_error_code() ) {
-                $this->fault( $rows->get_error_data()['reason'] );
+                $this->fault( $rows->get_error_data()['reason'], $rows->get_error_data()['language_only'] );
                 return;
             }
             // Buy the part that still fits, then stop. Only now is the ledger read, so this costs nothing
@@ -355,7 +403,7 @@ class Anchor_Translate_Phrase_Buyer {
      *
      * @return string[]|WP_Error Translations in the order of $texts.
      */
-    private function paid_request( array $texts, string $lang, string $key ) {
+    private function paid_request( array $texts, string $target, string $key ) {
         $chars = 0;
         foreach ( $texts as $text ) {
             $chars += mb_strlen( $text, 'UTF-8' );
@@ -365,16 +413,21 @@ class Anchor_Translate_Phrase_Buyer {
             return new WP_Error( 'anchor_translate_budget', __( 'The character budget does not allow this request.', 'anchor-schema' ) );
         }
 
+        $started = microtime( true );
+        add_action( 'requests-requests.before_request', [ __CLASS__, 'limit_connecting' ], 10, 5 );
         $response = wp_remote_post( self::ENDPOINT, [
-            'timeout'     => 25,
+            'timeout'     => min( (float) self::REQUEST_SECONDS, max( 1.0, $this->time_left() ) ),
             'redirection' => 0,
             // In a header, not the URL, so it cannot show up in an error message or an access log.
             'headers'     => [ 'Content-Type' => 'application/json', 'X-Goog-Api-Key' => $key ],
-            'body'        => $this->body( $texts, $lang ),
+            'body'        => $this->body( $texts, $target ),
         ] );
+        remove_action( 'requests-requests.before_request', [ __CLASS__, 'limit_connecting' ] );
+        $this->longest = max( $this->longest, microtime( true ) - $started );
         $status = is_wp_error( $response ) ? 0 : (int) wp_remote_retrieve_response_code( $response );
         self::log( 'translate:request', [ 'strings' => count( $texts ), 'characters' => $chars, 'status' => $status ] );
 
+        // Anything else that went wrong, a request given up on included, may have been billed: it stays counted.
         if ( $status >= 400 && $status < 500 ) {
             Anchor_Translate_Spend_Ledger::refund( $chars, $bucket );
         }
@@ -385,7 +438,7 @@ class Anchor_Translate_Phrase_Buyer {
         $data = json_decode( wp_remote_retrieve_body( $response ), true );
         if ( $status < 200 || $status >= 300 ) {
             $message = $data['error']['message'] ?? '';
-            return self::failure( 'http_' . $status, is_string( $message ) ? $message : '', $key );
+            return self::failure( 'http_' . $status, is_string( $message ) ? $message : '', $key, 400 === $status && ! self::is_about_account( $data['error'] ?? [] ) );
         }
 
         $rows = $data['data']['translations'] ?? null;
@@ -400,105 +453,100 @@ class Anchor_Translate_Phrase_Buyer {
             : self::failure( 'bad_response', '', $key );
     }
 
-    private static function failure( string $reason, string $detail, string $key ): WP_Error {
-        $message = sprintf( /* translators: %s: short error code */ __( 'Google Translation request failed (%s).', 'anchor-schema' ), $reason );
-        $detail  = str_replace( $key, '***', $detail );
-        return new WP_Error( 'anchor_translate_request', trim( $message . ' ' . $detail ), [ 'reason' => $reason ] );
+    /** WordPress has no setting for this; without it a connection may take 10 seconds to fail. */
+    public static function limit_connecting( &$url, &$headers, &$data, &$type, &$options ): void {
+        $options['connect_timeout'] = self::CONNECT_SECONDS;
     }
 
-    private function body( array $texts, string $lang ): string {
-        $body = [ 'q' => array_values( $texts ), 'target' => $lang, 'format' => 'html' ];
-        if ( '' !== $this->source ) {
-            $body['source'] = $this->source;
+    /**
+     * Whether a 400 is about the key or the account, and so concerns every language. Google says so in one of:
+     * - error.details[], ErrorInfo of the domain "googleapis.com": its reasons (API_KEY_INVALID, BILLING_DISABLED,
+     *   ...) are all about the caller. https://github.com/googleapis/googleapis/blob/master/google/api/error_reason.proto
+     * - error.errors[].reason, the older format: keyInvalid, keyExpired.
+     *   https://developers.google.com/webmaster-tools/v1/errors
+     * - the message only: v2 has answered a wrong key with the reason "badRequest" and "API key not valid."
+     */
+    private static function is_about_account( $error ): bool {
+        $error = is_array( $error ) ? $error : [];
+        foreach ( is_array( $error['details'] ?? null ) ? $error['details'] : [] as $detail ) {
+            if ( 'googleapis.com' === ( $detail['domain'] ?? '' ) && ! empty( $detail['reason'] ) ) {
+                return true;
+            }
+        }
+        foreach ( is_array( $error['errors'] ?? null ) ? $error['errors'] : [] as $one ) {
+            if ( is_string( $one['reason'] ?? null ) && in_array( strtolower( $one['reason'] ), self::ACCOUNT_REASONS, true ) ) {
+                return true;
+            }
+        }
+        return is_string( $error['message'] ?? null ) && preg_match( '/\bAPI[ _]?key\b/i', $error['message'] );
+    }
+
+    private static function failure( string $reason, string $detail, string $key, bool $language_only = false ): WP_Error {
+        $message = sprintf( /* translators: %s: short error code */ __( 'Google Translation request failed (%s).', 'anchor-schema' ), $reason );
+        $detail  = str_replace( $key, '***', $detail );
+        return new WP_Error( 'anchor_translate_request', trim( $message . ' ' . $detail ), [ 'reason' => $reason, 'language_only' => $language_only ] );
+    }
+
+    private function body( array $texts, string $target ): string {
+        $body   = [ 'q' => array_values( $texts ), 'target' => $target, 'format' => 'html' ];
+        $source = Anchor_Translate_Target_Codes::canonical( $this->source );
+        if ( null !== $source ) { // One Google does not know would fail every request; without it Google detects.
+            $body['source'] = $source;
         }
         return (string) wp_json_encode( $body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );
     }
 
     /**
-     * A real request for the settings screen: ignores stored phrases and the breaker, is metered like any
-     * other, and clears the breaker when it works. A failure does not open it.
+     * A real request in each language for the settings screen: ignores stored phrases and pauses, and is metered like
+     * any other. Lifts a language's pause when that language works, and the site's when any does and nothing is wrong
+     * with the account. A failure pauses nothing. After a failure that concerns every language the rest are left out.
      *
-     * @return string|WP_Error
+     * @param string[] $targets Language codes.
+     * @return array<string, string|WP_Error> code => translation. A code that was not tried is absent.
      */
-    public function test_connection( string $source, string $target ) {
+    public function test( array $targets ): array {
         $key = self::api_key();
         if ( '' === $key ) {
-            return new WP_Error( 'anchor_translate_missing_key', __( 'Google Cloud API key is missing.', 'anchor-schema' ) );
+            return array_fill_keys( array_slice( $targets, 0, 1 ), new WP_Error( 'anchor_translate_missing_key', __( 'Google Cloud API key is missing.', 'anchor-schema' ) ) );
         }
-        if ( ! Anchor_Translate_Schema::maybe_install() ) {
-            return new WP_Error( 'anchor_translate_not_ready', __( 'The translation tables could not be created.', 'anchor-schema' ) );
+        if ( ! Anchor_Translate_Schema::maybe_install( true ) ) {
+            return array_fill_keys( array_slice( $targets, 0, 1 ), new WP_Error( 'anchor_translate_not_ready', __( 'The translation tables could not be created.', 'anchor-schema' ) ) );
         }
-
-        $this->source = $source;
-        $rows         = $this->paid_request( [ 'Hello world' ], $target, $key );
-        if ( is_wp_error( $rows ) ) {
-            return $rows;
+        $this->allowed = self::TEST_SECONDS;
+        $results       = [];
+        $worked        = null;
+        foreach ( $targets as $code ) {
+            $target = Anchor_Translate_Target_Codes::canonical( $code );
+            if ( null === $target ) {
+                $results[ $code ] = new WP_Error( 'anchor_translate_unknown_code', Anchor_Translate_Target_Codes::explain( $code ) );
+                continue;
+            }
+            if ( ! $this->has_time() ) {
+                break;
+            }
+            $started     = microtime( true );
+            $rows        = $this->paid_request( [ self::TEST_PHRASE ], $target, $key );
+            $this->used += microtime( true ) - $started;
+            if ( is_wp_error( $rows ) ) {
+                $results[ $code ] = $rows;
+                if ( empty( $rows->get_error_data()['language_only'] ) ) {
+                    return $results;
+                }
+                continue;
+            }
+            $text             = html_entity_decode( $rows[0], ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+            $results[ $code ] = '' !== $text ? $text : new WP_Error( 'anchor_translate_empty_test', __( 'Google Translation API returned an empty response.', 'anchor-schema' ) );
+            if ( '' !== $text ) {
+                delete_option( Anchor_Translate_Breaker::option( $target ) );
+                $worked = [ $code => $rows[0] ];
+            }
         }
-        delete_option( self::BREAKER_OPTION );
-
-        $text = html_entity_decode( $rows[0], ENT_QUOTES | ENT_HTML5, 'UTF-8' );
-        return '' !== $text ? $text : new WP_Error( 'anchor_translate_empty_test', __( 'Google Translation API returned an empty response.', 'anchor-schema' ) );
-    }
-
-    /**
-     * @return array{until:int, step:int, reason:string, open:bool}|null Null when there has been no fault
-     *         since the last success. 'open' false means the next purchase is the one trial.
-     */
-    public static function breaker(): ?array {
-        $state = get_option( self::BREAKER_OPTION );
-        if ( ! is_array( $state ) || ! isset( $state['until'], $state['step'], $state['reason'] ) ) {
-            return null;
+        $paused = Anchor_Translate_Breaker::state();
+        // Google answering does not prove that translations can be saved again: try that too.
+        if ( $worked && $paused && ( 'store' !== $paused['reason'] || ! Anchor_Translate_Phrase_Store::put_many( [ self::TEST_PHRASE => reset( $worked ) ], (string) key( $worked ) ) ) ) {
+            delete_option( Anchor_Translate_Breaker::option() );
         }
-        return $state + [ 'open' => $state['until'] > time() ];
-    }
-
-    private function open_breaker( string $reason ): void {
-        $state = self::fresh_breaker();
-        if ( $state && $state['open'] ) {
-            return; // A request running alongside this one already counted the fault.
-        }
-        $step = $state ? min( self::BREAKER_MAX, 2 * (int) $state['step'] ) : self::BREAKER_FIRST;
-        update_option( self::BREAKER_OPTION, [ 'until' => time() + $step, 'step' => $step, 'reason' => $reason ], false );
-        self::log( 'translate:breaker', [ 'reason' => $reason, 'seconds' => $step ] );
-    }
-
-    /** As breaker(), but as the database has it now: another request may have changed it. */
-    private static function fresh_breaker(): ?array {
-        wp_cache_delete( self::BREAKER_OPTION, 'options' );
-        $absent = wp_cache_get( 'notoptions', 'options' );
-        if ( isset( $absent[ self::BREAKER_OPTION ] ) ) {
-            unset( $absent[ self::BREAKER_OPTION ] );
-            wp_cache_set( 'notoptions', $absent, 'options' );
-        }
-        return self::breaker();
-    }
-
-    /** MySQL lock name, per site. */
-    public static function probe_lock(): string {
-        global $wpdb;
-        return 'anchor_translate_probe_' . md5( DB_NAME . $wpdb->prefix );
-    }
-
-    /** True when this request may make the one trial purchase of an expired breaker. */
-    private function claim_probe(): bool {
-        global $wpdb;
-        if ( self::breaker()['open'] ?? false ) {
-            return false;
-        }
-        if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', self::probe_lock() ) ) ) {
-            return false;
-        }
-        // Someone may have tried, failed and let go since this request first read the option.
-        if ( self::fresh_breaker()['open'] ?? false ) {
-            $this->release_probe();
-            return false;
-        }
-        return true;
-    }
-
-    private function release_probe(): void {
-        global $wpdb;
-        $wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', self::probe_lock() ) );
+        return $results;
     }
 
     private static function api_key(): string {

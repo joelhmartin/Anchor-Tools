@@ -94,10 +94,10 @@ class Test_Translate_Seo extends Anchor_Translate_TestCase {
 
 	public function test_codes_are_bcp47_while_urls_keep_the_configured_code() {
 		$this->page();
-		$set = self::hreflang( $this->head( '/about/', [ 'options' => [ 'languages' => "en:English\npt-br:Português\nZH-hans:中文" ] ] ) );
-		$this->assertSame( [ 'en', 'pt-BR', 'zh-Hans', 'x-default' ], array_keys( $set ) );
+		$set = self::hreflang( $this->head( '/about/', [ 'options' => [ 'languages' => "en:English\npt-br:Português\nZH-tw:中文" ] ] ) );
+		$this->assertSame( [ 'en', 'pt-BR', 'zh-TW', 'x-default' ], array_keys( $set ) );
 		$this->assertSame( 'http://example.org/pt-br/about/', $set['pt-BR'] );
-		$this->assertSame( 'http://example.org/ZH-hans/about/', $set['zh-Hans'] );
+		$this->assertSame( 'http://example.org/ZH-tw/about/', $set['zh-TW'] );
 	}
 
 	public function test_permalinks_without_a_slash_and_plain_permalinks() {
@@ -239,6 +239,12 @@ class Test_Translate_Seo extends Anchor_Translate_TestCase {
 	public function test_another_translation_plugin_keeps_its_own_hreflang() {
 		$this->page();
 		$this->assertSame( [], self::hreflang( $this->head( '/about/', [ 'translator' => true ] ) ) );
+	}
+
+	public function test_a_code_google_does_not_know_is_not_advertised() {
+		$this->page();
+		$this->assertSame( [ 'en', 'es', 'x-default' ], array_keys( self::hreflang( $this->head( '/about/', [ 'options' => [ 'languages' => "en:English\nmx:Español\nes:Español" ] ] ) ) ) );
+		$this->assertSame( [], self::hreflang( $this->head( '/about/', [ 'options' => [ 'languages' => "en:English\nmx:Español" ] ] ) ) );
 	}
 
 	/** A page that is never bought is never advertised, whoever looks at it. */

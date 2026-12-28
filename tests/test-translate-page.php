@@ -10,7 +10,7 @@ class Test_Translate_Page extends Anchor_Translate_TestCase {
 	public function set_up() {
 		parent::set_up();
 		$this->use_real_tables();
-		delete_option( Anchor_Translate_Phrase_Buyer::BREAKER_OPTION );
+		delete_option( Anchor_Translate_Breaker::OPTION );
 		remove_all_filters( 'anchor_translate_daily_character_limit' );
 		add_filter( 'anchor_translate_daily_character_limit', static function () {
 			return 10000000;

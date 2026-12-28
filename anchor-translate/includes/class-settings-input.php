@@ -10,8 +10,8 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 
 class Anchor_Translate_Settings_Input {
 
-    /** Google's codes: es, haw, zh-CN, mni-Mtei. */
-    const CODE = '/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/';
+    /** What looks like a language code: es, haw, zh-CN, mni_Mtei. Whether Google knows it is another matter. */
+    const CODE = '/^[a-z]{2,3}([-_][a-z0-9]{2,8})?$/i';
 
     /** What the page scanner can match: one class or one id. */
     const SELECTOR = '/^[.#][^\s.#>+~\[\]"\',]+$/';
@@ -65,7 +65,7 @@ class Anchor_Translate_Settings_Input {
 
     /**
      * @param array $kept code => name of the languages already served: their codes are accepted as they are,
-     *                    so that no address changes.
+     *                    so that no address changes. New ones must be codes Google can translate into.
      * @return array{languages: array<string,string>, problems: string[], changes: string[]}
      */
     private static function parse( string $raw, array $kept ): array {
@@ -82,37 +82,50 @@ class Anchor_Translate_Settings_Input {
             $code             = sanitize_text_field( $code );
             $label            = sanitize_text_field( $label );
             $served           = isset( $kept[ $code ] );
+            $known            = $served ? $code : Anchor_Translate_Target_Codes::canonical( $code );
             if ( '' === $code || ( ! $served && ! preg_match( self::CODE, $code ) ) ) {
-                $why = __( 'the part before the colon is not a language code such as es or zh-CN', 'anchor-schema' );
-            } elseif ( isset( $languages[ $code ] ) || ( ! $served && isset( $seen[ strtolower( $code ) ] ) ) ) {
-                $why = __( 'that language is already in the list', 'anchor-schema' );
+                $why = __( 'The part before the colon is not a language code such as es or zh-CN.', 'anchor-schema' );
+            } elseif ( null === $known ) {
+                $why = Anchor_Translate_Target_Codes::explain( $code );
+            } elseif ( isset( $languages[ $known ] ) || ( ! $served && isset( $seen[ Anchor_Translate_Target_Codes::normal( $known ) ] ) ) ) {
+                $why = __( 'That language is already in the list.', 'anchor-schema' );
             } else {
                 if ( '' === $label ) {
-                    $label = strtoupper( $code );
+                    $label = strtoupper( $known );
                     /* translators: 1: line number, 2: the line as typed, 3: the line as saved */
-                    $changes[] = sprintf( __( 'Language line %1$d “%2$s” had no name, so it was saved as “%3$s”.', 'anchor-schema' ), $number + 1, $line, "$code:$label" );
+                    $changes[] = sprintf( __( 'Language line %1$d “%2$s” had no name, so it was saved as “%3$s”.', 'anchor-schema' ), $number + 1, $line, "$known:$label" );
+                } elseif ( $known !== $code ) {
+                    /* translators: 1: line number, 2: the line as typed, 3: the line as saved */
+                    $changes[] = sprintf( __( 'Language line %1$d “%2$s” was saved as “%3$s”, the way Google writes the code.', 'anchor-schema' ), $number + 1, $line, "$known:$label" );
                 }
-                $seen[ strtolower( $code ) ] = true;
-                $languages[ $code ]          = $label;
+                $mistake = $served ? null : Anchor_Translate_Target_Codes::EASILY_MISTAKEN[ $known ] ?? null;
+                if ( $mistake ) {
+                    /* translators: 1: code, 2: its language, 3: another language, 4: that language's code */
+                    $changes[] = sprintf( __( '“%1$s” is the code for %2$s. For %3$s use “%4$s”.', 'anchor-schema' ), $known, $mistake[0], $mistake[1], $mistake[2] );
+                }
+                $seen[ Anchor_Translate_Target_Codes::normal( $known ) ] = true;
+                $languages[ $known ] = $label;
                 continue;
             }
-            /* translators: 1: line number, 2: the line as typed, 3: reason */
-            $problems[] = sprintf( __( 'Language line %1$d “%2$s” was left out: %3$s.', 'anchor-schema' ), $number + 1, $line, $why );
+            /* translators: 1: line number, 2: the line as typed, 3: reason, a full sentence */
+            $problems[] = sprintf( __( 'Language line %1$d “%2$s” was left out. %3$s', 'anchor-schema' ), $number + 1, $line, $why );
         }
         return [ 'languages' => $languages, 'problems' => $problems, 'changes' => $changes ];
     }
 
     /** @return array{0:string, 1:array<string,string>} The default language, and a list that contains it. */
     private function default_language( string $wanted, string $previous, array $languages, array $kept ): array {
-        if ( isset( $languages[ $wanted ] ) ) {
-            return [ $wanted, $languages ];
+        foreach ( isset( $languages[ $wanted ] ) ? [ $wanted ] : array_keys( $languages ) as $code ) {
+            if ( Anchor_Translate_Target_Codes::same( (string) $code, $wanted ) ) {
+                return [ (string) $code, $languages ];
+            }
         }
         if ( isset( $languages[ $previous ] ) ) {
             /* translators: 1: code typed, 2: code kept */
             $this->report( sprintf( __( '“%1$s” is not in the language list, so the default language stays “%2$s”.', 'anchor-schema' ), $wanted, $previous ), 'warning' );
             return [ $previous, $languages ];
         }
-        $code  = preg_match( self::CODE, $wanted ) ? $wanted : ( preg_match( self::CODE, $previous ) ? $previous : 'en' );
+        $code  = Anchor_Translate_Target_Codes::canonical( $wanted ) ?? ( preg_match( self::CODE, $previous ) ? $previous : 'en' );
         $label = $kept[ $code ] ?? ( 'en' === $code ? 'English' : strtoupper( $code ) );
         /* translators: %s: the line added, such as en:English */
         $this->report( sprintf( __( 'The default language must be in the list, so “%s” was added to it.', 'anchor-schema' ), "$code:$label" ), 'warning' );

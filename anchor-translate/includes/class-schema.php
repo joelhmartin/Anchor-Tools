@@ -14,6 +14,9 @@ class Anchor_Translate_Schema {
     const VERSION        = '1';
     const VERSION_OPTION = 'anchor_translate_db_version';
 
+    /** When the last install failed (Unix time). */
+    const FAILED_OPTION = 'anchor_translate_install_failed';
+
     /** Daily WP-Cron hook for Anchor_Translate_Phrase_Store::prune(). */
     const CRON_HOOK = 'anchor_translate_prune_phrases';
 
@@ -31,18 +34,32 @@ class Anchor_Translate_Schema {
     }
 
     /**
-     * Run install once, and whenever the schema version moves. One option read on the happy path.
+     * Run install once, and whenever the schema version moves. One option read on the happy path. After a failure
+     * it is tried again once an hour, not on every page view.
      *
+     * @param bool $now Try again whatever happened before: for the settings screen.
      * @return bool Ready. When false the caller MUST NOT reserve or spend: today's old spend may not be in
      *              the ledger yet, and a row created now would make the retry ignore it.
      */
-    public static function maybe_install(): bool {
-        return get_option( self::VERSION_OPTION ) === self::VERSION || self::install();
+    public static function maybe_install( bool $now = false ): bool {
+        if ( get_option( self::VERSION_OPTION ) === self::VERSION ) {
+            return true;
+        }
+        if ( ! $now && time() - (int) get_option( self::FAILED_OPTION, 0 ) < HOUR_IN_SECONDS ) {
+            return false;
+        }
+        $ready = self::install();
+        if ( ! $ready ) {
+            update_option( self::FAILED_OPTION, time(), false );
+        } elseif ( get_option( self::FAILED_OPTION ) ) {
+            delete_option( self::FAILED_OPTION );
+        }
+        return $ready;
     }
 
     /**
      * Safe to run from two requests at once. The version is recorded only after both tables answer and the
-     * old budget is carried over, so a failure retries on the next request.
+     * old budget is carried over, so a failure is retried: see maybe_install().
      *
      * @return bool As maybe_install().
      */

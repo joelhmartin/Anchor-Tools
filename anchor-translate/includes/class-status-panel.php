@@ -22,7 +22,7 @@ class Anchor_Translate_Status_Panel {
 
     public function render(): void {
         $on    = ! empty( $this->options['enabled'] );
-        $ready = ! $on || Anchor_Translate_Schema::maybe_install();
+        $ready = ! $on || Anchor_Translate_Schema::maybe_install( true );
 
         echo '<h2>' . esc_html__( 'Status', 'anchor-schema' ) . '</h2>';
         $this->problems( $on, $ready );

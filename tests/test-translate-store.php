@@ -345,11 +345,33 @@ class Test_Translate_Store extends Anchor_Translate_TestCase {
 		$this->assertNotFalse( get_option( 'anchor_translate_budget' ) );
 		$this->assertFalse( get_option( Anchor_Translate_Schema::VERSION_OPTION ) );
 
-		$this->assertTrue( Anchor_Translate_Schema::maybe_install() );
+		$this->assertTrue( Anchor_Translate_Schema::maybe_install( true ) );
 		$this->assertSame( 700, Anchor_Translate_Spend_Ledger::spent_today() );
 		$this->assertSame( 5000, Anchor_Translate_Spend_Ledger::warm_remaining() );
 		$this->assertFalse( get_option( 'anchor_translate_budget' ) );
 		$this->assertTrue( Anchor_Translate_Schema::maybe_install() );
+	}
+
+	public function test_a_failed_install_is_tried_again_once_an_hour_or_when_staff_look() {
+		delete_option( Anchor_Translate_Schema::VERSION_OPTION );
+		$installs = 0;
+		$break    = static function ( $query ) use ( &$installs ) {
+			$installs += (int) ( 0 === strpos( $query, 'SELECT 1 FROM' ) );
+			return 0 === strpos( $query, 'SELECT 1 FROM' ) ? 'SELECT 1 FROM at_missing_table' : $query;
+		};
+		add_filter( 'query', $break );
+		for ( $view = 0; $view < 3; $view++ ) {
+			$this->assertFalse( Anchor_Translate_Schema::maybe_install() );
+		}
+		$this->assertSame( 1, $installs, 'Not on every view.' );
+		$this->assertFalse( Anchor_Translate_Schema::maybe_install( true ) );
+		$this->assertSame( 2, $installs );
+		remove_filter( 'query', $break );
+
+		$this->assertFalse( Anchor_Translate_Schema::maybe_install(), 'Within the hour.' );
+		update_option( Anchor_Translate_Schema::FAILED_OPTION, time() - HOUR_IN_SECONDS - 1, false );
+		$this->assertTrue( Anchor_Translate_Schema::maybe_install() );
+		$this->assertFalse( get_option( Anchor_Translate_Schema::FAILED_OPTION ) );
 	}
 
 	public function test_installed_schema_costs_no_extra_queries() {

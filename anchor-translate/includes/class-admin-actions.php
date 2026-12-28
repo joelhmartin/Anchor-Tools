@@ -146,7 +146,7 @@ class Anchor_Translate_Admin_Actions {
 
     public function refill(): void {
         $this->authorise( self::REFILL );
-        if ( empty( Anchor_Translate_Module::options()['enabled'] ) || ! Anchor_Translate_Schema::maybe_install() ) {
+        if ( empty( Anchor_Translate_Module::options()['enabled'] ) || ! Anchor_Translate_Schema::maybe_install( true ) ) {
             $this->finish( 'error', __( 'The allowance was not refilled: translation is not running.', 'anchor-schema' ) );
         }
         $this->require_confirmation(

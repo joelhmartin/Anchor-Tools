@@ -151,7 +151,7 @@ class Anchor_Translate_Module {
 
         // Switching on means a whole site is about to be translated for the first time, which the daily cap
         // is deliberately too small for. The tables must exist before the pool can be granted.
-        if ( ! $was_enabled && $is_enabled && Anchor_Translate_Schema::maybe_install() ) {
+        if ( ! $was_enabled && $is_enabled && Anchor_Translate_Schema::maybe_install( true ) ) {
             Anchor_Translate_Spend_Ledger::grant_warm_allowance();
         }
         if ( ! $is_enabled ) {

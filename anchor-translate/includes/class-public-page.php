@@ -29,16 +29,24 @@ class Anchor_Translate_Public_Page {
     private $nocache = false;
     /** @var string|null Cache-Control as the consent banner sent it. */
     private $banner_header = null;
-    /** @var bool The page had said it is private in a header that the consent banner then replaced. */
-    private $replaced = false;
+    /** @var bool The page has said it is private. Remembered, because a later Cache-Control header replaces that one. */
+    private $was_private = false;
 
     /** Create early: nocache_headers() is only seen from then on. */
     public function __construct() {
         add_filter( 'nocache_headers', [ $this, 'note_nocache' ] );
         add_action( 'send_headers', [ $this, 'forget_core_call' ] );
         add_filter( 'anchor_compliance_defer_donotcachepage', [ $this, 'note_consent_banner' ], 10, 2 );
+        // The consent banner, session_start() and cache plugins replace the page's own header: look before they do.
+        foreach ( [ [ 'init', PHP_INT_MAX ], [ 'wp_loaded', PHP_INT_MAX ], [ 'template_redirect', PHP_INT_MIN ], [ 'template_redirect', PHP_INT_MAX ], [ 'wp_head', PHP_INT_MIN ] ] as [ $hook, $priority ] ) {
+            add_action( $hook, [ $this, 'note_private_header' ], $priority, 0 );
+        }
         // Before the output buffers are closed, which is when page caches look at the constant.
         add_action( 'shutdown', [ __CLASS__, 'define_deferred' ], Anchor_Translate_Response::PRIORITY - 1, 0 );
+    }
+
+    public function note_private_header(): void {
+        $this->was_private = $this->was_private || $this->has_private_header( headers_list() );
     }
 
     /**
@@ -48,7 +56,7 @@ class Anchor_Translate_Public_Page {
      * @return bool True: the banner must not define it.
      */
     public function note_consent_banner( $defer, $header ): bool {
-        $this->replaced      = $this->replaced || $this->has_private_header( headers_list() );
+        $this->note_private_header();
         $this->banner_header = (string) $header;
         self::$deferred      = true;
         return true;
@@ -95,7 +103,7 @@ class Anchor_Translate_Public_Page {
      * @param string[] $headers Response headers so far.
      */
     public function may_be_bought( array $headers ): bool {
-        if ( $this->nocache || $this->replaced || $this->has_private_header( $headers )
+        if ( $this->nocache || $this->was_private || $this->has_private_header( $headers )
             || ( defined( 'DONOTCACHEPAGE' ) && DONOTCACHEPAGE && ! self::$own_constant ) ) {
             return false;
         }
@@ -104,6 +112,10 @@ class Anchor_Translate_Public_Page {
          * translated address is not offered to search engines. For plugins that show personal content on an
          * ordinary-looking URL. Only asked when nothing else marked the page, so it can add protection but never
          * take it away.
+         *
+         * Needed by code that sends a private Cache-Control header and then calls session_start() in the same
+         * callback: PHP replaces the header before anyone can see it. The same goes for two callbacks with no look
+         * at the headers between them; see __construct() for when that is.
          *
          * @param bool $personal Default false.
          */

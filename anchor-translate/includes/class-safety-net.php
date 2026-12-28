@@ -54,7 +54,8 @@ class Anchor_Translate_Safety_Net {
             if ( $phase & PHP_OUTPUT_HANDLER_CLEAN ) {
                 header( 'Location: ' . $this->english, true, Anchor_Translate_Request::is_read() ? 302 : 303 );
             } else {
-                http_response_code( $this->status ); // PHP made it a 500.
+                // PHP has made a 200 a 500, as a complete status line that http_response_code() does not replace.
+                header( wp_get_server_protocol() . ' ' . $this->status . ' ' . get_status_header_desc( $this->status ), true, $this->status );
             }
         }
         return Anchor_Translate_Missing_Notice::fill( $this->html, 0 );

@@ -14,6 +14,7 @@ $at_limit = ini_get( 'memory_limit' );
 define( 'WP_MEMORY_LIMIT', $at_limit );
 define( 'WP_MAX_MEMORY_LIMIT', $at_limit ); // So wp_raise_memory_limit() cannot help.
 define( 'DISABLE_WP_CRON', true );
+define( 'WP_DEBUG_DISPLAY', false ); // As in production: with display_errors off PHP answers a fatal error with a 500.
 $_SERVER['HTTP_HOST'] = 'example.org';
 
 $table_prefix = 'wptests_';
@@ -32,17 +33,42 @@ $at_page = static function ( string $path ): string {
 	}
 	return $html;
 };
-if ( 0 !== strpos( $_SERVER['REQUEST_URI'], '/es/' ) ) {
+
+// Who sends what, and when. "banner" is the consent banner: "default" sends nothing on a first visit, "always" does.
+$at_send    = static function ( string $value ): callable {
+	return static function () use ( $value ) {
+		header( 'Cache-Control: ' . $value );
+	};
+};
+$at_session = static function () {
+	session_start();
+};
+$at_orders  = [
+	'no-store-then-session'                => [ 'init' => $at_send( 'no-store' ), 'wp' => $at_session ],
+	'no-store-then-session-default-banner' => [ 'banner' => 'default', 'init' => $at_send( 'no-store' ), 'wp' => $at_session ],
+	'private-then-session'                 => [ 'template_redirect' => $at_send( 'private, max-age=0' ), 'template' => $at_session ],
+	'banner-no-store-then-session'         => [ 'banner' => 'always', 'wp' => $at_send( 'no-store, max-age=0' ), 'template_redirect' => $at_session ],
+	'template-header-then-session'         => [ 'template' => $at_send( 'private' ), 'wp_head' => $at_session ],
+	'no-store-then-public'                 => [ 'wp_loaded' => $at_send( 'no-store' ), 'template_redirect' => $at_send( 'public, max-age=600' ) ],
+	'ordinary-session-banner'              => [ 'banner' => 'always', 'init' => $at_session ],
+	'ordinary-banner-session'              => [ 'banner' => 'always', 'wp' => $at_session ],
+	'ordinary-session-default-banner'      => [ 'banner' => 'default', 'init' => $at_session ],
+];
+// Named by the path, or by a cookie for the English home page.
+$at_order = $at_orders[ $_COOKIE['at_order'] ?? trim( substr( $_SERVER['REQUEST_URI'], 3 ), '/' ) ] ?? null;
+
+if ( ! $at_order && 0 !== strpos( $_SERVER['REQUEST_URI'], '/es/' ) ) {
 	echo $at_page( $_SERVER['REQUEST_URI'] );
 	return;
 }
 
-$at_consent = 0 === strpos( $_SERVER['REQUEST_URI'], '/es/consent' );
+$at_consent = 0 === strpos( $_SERVER['REQUEST_URI'], '/es/consent' ) || isset( $at_order['banner'] );
 tests_add_filter( 'pre_option_anchor_schema_settings', static function () use ( $at_consent ) {
 	return [ 'modules' => [ 'translate' => true, 'compliance' => $at_consent ], 'google_api_key' => 'test-key' ];
 } );
-tests_add_filter( 'pre_option_anchor_compliance_options', static function () {
-	return [ '_rev' => 99, 'general' => [ 'enabled' => true ], 'advanced' => [ 'cache_friendly' => false ] ]; // So that a first visit is no-store.
+tests_add_filter( 'pre_option_anchor_compliance_options', static function () use ( $at_order ) {
+	// Not cache-friendly: a first visit is no-store.
+	return [ '_rev' => 99, 'general' => [ 'enabled' => true ], 'advanced' => [ 'cache_friendly' => 'default' === ( $at_order['banner'] ?? '' ) ] ];
 } );
 if ( 0 === strpos( $_SERVER['REQUEST_URI'], '/es/session' ) ) {
 	tests_add_filter( 'init', 'session_start', 10, 0 ); // As some themes do on every page.
@@ -94,7 +120,13 @@ tests_add_filter( 'pre_http_request', static function ( $pre, $args, $url ) {
 	}
 	return [ 'headers' => [], 'body' => wp_json_encode( [ 'data' => [ 'translations' => $rows ] ] ), 'response' => [ 'code' => 200, 'message' => 'OK' ], 'cookies' => [], 'filename' => null ];
 }, PHP_INT_MAX, 3 );
-tests_add_filter( 'template_redirect', static function () use ( $at_page ) {
+foreach ( array_diff_key( (array) $at_order, [ 'banner' => 1, 'template' => 1 ] ) as $at_hook => $at_call ) {
+	tests_add_filter( $at_hook, $at_call, 10, 0 );
+}
+tests_add_filter( 'template_redirect', static function () use ( $at_page, $at_order ) {
+	if ( $at_order ) {
+		return; // Its template is at the end of this file.
+	}
 	if ( '/stuck-buffer/' === $_SERVER['REQUEST_URI'] ) {
 		ob_start( null, 0, 0 ); // Nobody may flush, clean or remove it.
 	}
@@ -117,3 +149,13 @@ tests_add_filter( 'template_redirect', static function () use ( $at_page ) {
 require ABSPATH . 'wp-settings.php';
 wp();
 do_action( 'template_redirect' );
+
+if ( $at_order ) {
+	ob_start(); // So that headers can be sent from inside the page.
+	if ( isset( $at_order['template'] ) ) {
+		$at_order['template']();
+	}
+	wp_head();
+	$at_head = ob_get_clean();
+	echo str_replace( '<body>', '<head>' . $at_head . '</head><body>', $at_page( $_SERVER['REQUEST_URI'] ) );
+}

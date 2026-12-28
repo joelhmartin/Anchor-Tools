@@ -153,4 +153,35 @@ class Test_Translate_Survival extends Anchor_Translate_TestCase {
 			$this->assert_not_bought( "/consent-$page/" );
 		}
 	}
+
+	public function headers_lost_later(): array {
+		return [
+			'no-store, then a session'                          => [ 'no-store-then-session' ],
+			'no-store, then a session, banner in default mode'  => [ 'no-store-then-session-default-banner' ],
+			'private, then a session'                           => [ 'private-then-session' ],
+			'the banner, then no-store, then a session'         => [ 'banner-no-store-then-session' ],
+			'private in the template, then a session in head'   => [ 'template-header-then-session' ],
+			'no-store, then public from a cache plugin'         => [ 'no-store-then-public' ],
+		];
+	}
+
+	/** @dataProvider headers_lost_later */
+	public function test_a_private_header_counts_even_when_something_replaces_it( string $order ) {
+		$this->assert_not_bought( "/$order/" );
+		$this->assertStringNotContainsString( 'hreflang=', $this->english_home( $order ), 'Nor is a translation offered.' );
+	}
+
+	public function test_an_ordinary_page_with_the_banner_and_a_session_on_every_visit_is_translated() {
+		foreach ( [ 'ordinary-session-banner', 'ordinary-banner-session', 'ordinary-session-default-banner' ] as $order ) {
+			$this->assert_bought( "/$order/" );
+			$this->assertStringContainsString( 'hreflang="es"', $this->english_home( $order ), $order );
+		}
+	}
+
+	private function english_home( string $order ): string {
+		[ $status, , $body ] = $this->get( '/', 'GET', "at_order=$order" );
+		$this->assertSame( 200, $status );
+		$this->assertStringContainsString( 'Paragraph <b>number</b> 0 of /<', $body );
+		return $body;
+	}
 }

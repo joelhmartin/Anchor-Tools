@@ -36,6 +36,8 @@ class Anchor_Translate_Response {
     private $level  = 0;
     /** @var bool Too much output to be a page we can translate: it goes straight on. */
     private $passing = false;
+    /** @var Anchor_Translate_Safety_Net|null While a page is being translated. */
+    private $net = null;
     /** @var bool What is going straight on is a page to list as too large. */
     private $oversize = false;
 
@@ -74,10 +76,10 @@ class Anchor_Translate_Response {
         }
         $this->taking = true;
         $html         = (string) ob_get_clean();
-        $net          = new Anchor_Translate_Safety_Net( $html, Anchor_Translate_Request::url() );
-        $net->open();
+        $this->net    = new Anchor_Translate_Safety_Net( $html, Anchor_Translate_Request::url() );
+        $this->net->open();
         $out = $this->output( $html, false, ! headers_sent() );
-        $net->close();
+        $this->net->close();
         echo $out; // phpcs:ignore WordPress.Security.EscapeOutput -- the page itself.
     }
 
@@ -137,9 +139,13 @@ class Anchor_Translate_Response {
      */
     public function output( string $html, bool $closed_early, bool $can_redirect ): string {
         try {
-            $result = $this->decide( (int) ( http_response_code() ?: 200 ), $this->content_type(), $html );
+            $status = $this->net ? $this->net->status() : (int) ( http_response_code() ?: 200 );
+            $result = $this->decide( $status, $this->content_type(), $html );
         } catch ( Throwable $e ) {
             $result = $this->english( $html, $e );
+        }
+        if ( $this->net ) {
+            $this->net->withdraw();
         }
         $url = Anchor_Translate_Request::url();
         Anchor_Translate_Request::restore();
@@ -281,9 +287,9 @@ class Anchor_Translate_Response {
         return $values;
     }
 
-    /** @return string[] Response headers so far. */
+    /** @return string[] The page's response headers so far. */
     protected function headers(): array {
-        return headers_list();
+        return $this->net ? $this->net->headers() : headers_list();
     }
 
     /** Something broke: the page as WordPress made it, and no cache may keep it under this address. */

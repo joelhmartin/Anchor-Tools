@@ -22,12 +22,15 @@ require getenv( 'AT_CONFIG' );
 require dirname( getenv( 'AT_CONFIG' ) ) . '/includes/functions.php';
 
 $at_page = static function ( string $path ): string {
-	$size = [ '/large/' => 12000, '/huge/' => 60000, '/grows/' => 900 ][ $path ] ?? 3;
+	$size = [ '/large/' => 20000, '/huge/' => 60000, '/grows/' => 900 ][ $path ] ?? 3;
 	$html = '<!DOCTYPE html><html lang="en"><body>';
 	for ( $i = 0; $i < $size; $i++ ) {
 		$html .= "<p>Paragraph <b>number</b> $i of $path</p>\n";
 	}
 	$html .= '</body></html>';
+	if ( strpos( $path, '-linked/' ) ) { // With our hreflang block in its head.
+		$html = str_replace( '<body>', "<head><!-- anchor-translate:hreflang -->\n<link rel=\"alternate\" hreflang=\"es\" href=\"http://example.org/es$path\" />\n<!-- /anchor-translate:hreflang -->\n</head><body>", $html );
+	}
 	if ( 0 === strpos( $path, '/enormous' ) ) { // Too much to collect, with our hreflang block in its head.
 		$html = "<!DOCTYPE html><html lang=\"en\"><head><!-- anchor-translate:hreflang -->\n<link rel=\"alternate\" hreflang=\"es\" href=\"http://example.org/es$path\" />\n<!-- /anchor-translate:hreflang -->\n</head><body><p>" . str_repeat( 'x ', 2300000 ) . '</p></body></html>';
 	}
@@ -97,7 +100,7 @@ tests_add_filter( 'muplugins_loaded', static function () {
 } );
 tests_add_filter( 'pre_handle_404', '__return_true' );
 tests_add_filter( 'pre_http_request', static function ( $pre, $args, $url ) {
-	$path = $_SERVER['REQUEST_URI'];
+	$path = str_replace( '-linked/', '/', $_SERVER['REQUEST_URI'] );
 	if ( '/no-memory/' === $path ) {
 		$eaten = [];
 		while ( true ) {
@@ -132,6 +135,12 @@ tests_add_filter( 'template_redirect', static function () use ( $at_page, $at_or
 	}
 	if ( '/enormous-missing/' === $_SERVER['REQUEST_URI'] ) {
 		http_response_code( 404 );
+	}
+	if ( in_array( $_SERVER['REQUEST_URI'], [ '/own-headers/', '/no-memory/' ], true ) ) { // Cacheable, and with a length.
+		status_header( 200 );
+		header( 'Cache-Control: public, max-age=600' );
+		header( 'Expires: Wed, 01 Jan 2031 00:00:00 GMT' );
+		header( 'Content-Length: 5000' );
 	}
 	if ( '/session-own-header/' === $_SERVER['REQUEST_URI'] ) {
 		header( 'Cache-Control: no-store, no-cache, must-revalidate' ); // The very value PHP sends.

@@ -16,21 +16,26 @@ class Test_Translate_Survival extends Anchor_Translate_TestCase {
 		parent::set_up();
 		$this->use_real_tables();
 		$wpdb->query( 'COMMIT' ); // The server has its own connection.
-		if ( ! self::$server ) {
-			$this->serve( '64M' );
+		if ( ! self::$server || ! proc_get_status( self::$server )['running'] ) {
+			$this->serve( '64M' ); // Also when an earlier test brought it down.
 		}
 	}
 
 	public static function tear_down_after_class() {
+		self::stop();
+		parent::tear_down_after_class();
+	}
+
+	private static function stop(): void {
 		if ( self::$server ) {
 			proc_terminate( self::$server, 9 );
 			proc_close( self::$server );
 			self::$server = null;
 		}
-		parent::tear_down_after_class();
 	}
 
 	private function serve( string $limit ): void {
+		self::stop();
 		$socket     = stream_socket_server( 'tcp://127.0.0.1:0' );
 		self::$port = (int) substr( strrchr( stream_socket_get_name( $socket, false ), ':' ), 1 );
 		fclose( $socket );
@@ -47,8 +52,21 @@ class Test_Translate_Survival extends Anchor_Translate_TestCase {
 
 	/** @return array [ status, headers in lower case, body ] */
 	private function get( string $path, string $method = 'GET', string $cookie = '' ): array {
+		$answer = $this->ask( $path, $method, $cookie );
+		if ( ! $answer ) {
+			$state = proc_get_status( self::$server );
+			$this->fail( "No answer to $path: the test server " . ( $state['running'] ? 'did not reply in time.' : "died with exit code {$state['exitcode']}." ) );
+		}
+		return $answer;
+	}
+
+	/** @return array|null As get(); null without an answer. */
+	private function ask( string $path, string $method = 'GET', string $cookie = '' ): ?array {
 		$context = stream_context_create( [ 'http' => [ 'method' => $method, 'ignore_errors' => true, 'follow_location' => 0, 'timeout' => 30, 'content' => 'POST' === $method ? 'a=b' : '', 'header' => '' === $cookie ? [] : [ 'Cookie: ' . $cookie ] ] ] );
-		$body    = file_get_contents( 'http://127.0.0.1:' . self::$port . $path, false, $context );
+		$body    = @file_get_contents( 'http://127.0.0.1:' . self::$port . $path, false, $context ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+		if ( empty( $http_response_header ) ) {
+			return null;
+		}
 		return [ (int) explode( ' ', $http_response_header[0] )[1], strtolower( implode( "\n", $http_response_header ) ), $body ];
 	}
 
@@ -111,12 +129,46 @@ class Test_Translate_Survival extends Anchor_Translate_TestCase {
 		$this->assert_english( '/exits/' );
 	}
 
+	/**
+	 * What a visitor gets depends on how PHP ends the request; see Anchor_Translate_Safety_Net. A PHP that stops the
+	 * whole process at the limit (8.1 with the fix for CVE-2026-109618 as some packages have it) sends nothing.
+	 */
 	public function test_running_out_of_memory_anyway_leads_to_the_english_page() {
-		// PHP throws all output away in this case, but not the headers.
-		[ $status, $headers ] = $this->get( '/es/no-memory/' );
+		$started = microtime( true );
+		$answer  = $this->ask( '/es/no-memory/' );
+		$this->assertLessThan( 20, microtime( true ) - $started, 'Nobody is left waiting.' );
+		if ( ! $answer ) {
+			$state = proc_get_status( self::$server );
+			$this->assertFalse( $state['running'], 'A PHP that lives must answer.' );
+			$this->assertContains( $state['exitcode'], [ 1, 137 ], 'Ended by PHP itself, not by a crash.' );
+			return;
+		}
+		[ $status, $headers, $body ] = $answer;
 		$this->assertSame( 302, $status );
 		$this->assertStringContainsString( "\nlocation: http://example.org/no-memory/", $headers );
-		$this->assertStringContainsString( 'no-cache', $headers );
+		$this->assertSame( 1, substr_count( $headers, 'cache-control:' ) );
+		$this->assertStringContainsString( 'no-store', $headers );
+		$this->assertStringNotContainsString( 'content-length: 5', $headers, 'The length of the page that was not sent.' );
+		$this->assertSame( '', $body );
+	}
+
+	public function test_a_page_keeps_its_own_headers_when_nothing_goes_wrong() {
+		[ $status, $headers, $body ] = $this->get( '/es/own-headers/' );
+		$this->assertSame( 200, $status );
+		$this->assertStringContainsString( "\ncache-control: public, max-age=600", $headers );
+		$this->assertStringContainsString( "\nexpires: wed, 01 jan 2031", $headers );
+		$this->assertSame( 1, substr_count( $headers, 'cache-control:' ) );
+		$this->assertStringNotContainsString( 'location:', $headers );
+		$this->assertStringNotContainsString( 'content-length: 5000', $headers, 'That was the English page.' );
+		$this->assertStringContainsString( 'Párrafo <b>number</b> 0', $body );
+	}
+
+	public function test_the_english_page_after_a_fault_offers_no_translations() {
+		foreach ( [ '/no-time-linked/', '/exits-linked/' ] as $path ) {
+			$body = $this->get( '/es' . $path )[2];
+			$this->assertStringContainsString( 'Paragraph <b>number</b> 2', $body );
+			$this->assertStringNotContainsString( 'hreflang=', $body );
+		}
 	}
 
 	public function test_a_buffer_nobody_can_close_gives_one_complete_page() {

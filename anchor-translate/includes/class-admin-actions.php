@@ -180,7 +180,7 @@ class Anchor_Translate_Admin_Actions {
         // Saving only fires its hook when something changed, so do not rely on it. The spend ledger stays:
         // clearing it would hand back today's cap.
         wp_clear_scheduled_hook( Anchor_Translate_Schema::CRON_HOOK );
-        Anchor_Translate_Legacy::remove();
+        Anchor_Translate_Legacy::remove( 10 ); // Whoever pressed the button can wait; later requests do what is left.
         Anchor_Translate_Phrase_Store::clear();
         Anchor_Translate_Large_Pages::clear();
         Anchor_Translate_Breaker::clear_all();

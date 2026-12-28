@@ -374,6 +374,105 @@ class Test_Translate_Store extends Anchor_Translate_TestCase {
 		$this->assertFalse( get_option( Anchor_Translate_Schema::FAILED_OPTION ) );
 	}
 
+	/** What the old version (3.54) leaves when it has run for a while. */
+	private function old_version_runs( int $rows ): void {
+		global $wpdb;
+		$values = [];
+		for ( $i = 0; $i < $rows; $i++ ) {
+			$name     = "anchor_translate_render_$i";
+			$values[] = "('_transient_$name', 'page', 'no'), ('_transient_timeout_$name', '1', 'no')";
+		}
+		$wpdb->query( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES " . implode( ',', $values ) );
+		update_option( 'anchor_translate_rewrite_version', '4', false );
+		update_option( 'anchor_translate_budget', [ 'date' => gmdate( 'Y-m-d' ), 'chars' => 5, 'warm' => 300000 ], false );
+	}
+
+	private function old_rows(): int {
+		global $wpdb;
+		return (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->options} WHERE option_name LIKE '%transient%anchor\\_translate\\_render%'" );
+	}
+
+	/** One request, as far as the clean-up goes. */
+	private function request(): bool {
+		remove_all_actions( 'wp_loaded' );
+		Anchor_Translate_Legacy::hook();
+		$needed = (bool) has_action( 'wp_loaded' );
+		do_action( 'wp_loaded' );
+		return $needed;
+	}
+
+	public function test_the_clean_up_runs_again_after_a_downgrade_and_the_pool_is_not_granted_again() {
+		global $wpdb;
+		update_option( 'anchor_translate_options', [ 'enabled' => true ], false );
+		delete_option( Anchor_Translate_Schema::VERSION_OPTION );
+		delete_option( Anchor_Translate_Legacy::DONE_OPTION );
+		$this->old_version_runs( 80 );
+		Anchor_Translate_Schema::maybe_install();
+		$this->assertSame( 300000, Anchor_Translate_Spend_Ledger::warm_remaining() );
+		$wpdb->query( 'UPDATE ' . Anchor_Translate_Schema::ledger_table() . " SET chars = 7 WHERE bucket = 'warm'" );
+		for ( $i = 0; $i < 10 && $this->request(); $i++ );
+		$this->assertSame( 0, $this->old_rows() );
+		$this->assertFalse( $this->request(), 'Done.' );
+
+		$this->old_version_runs( 80 ); // Downgraded, and upgraded again.
+		add_rewrite_rule( '^(es)(?:/(.*))?/?$', 'index.php?at_old=1', 'top' );
+		update_option( 'rewrite_rules', [ '^(es)(?:/(.*))?/?$' => 'index.php?at_old=1' ] );
+		$GLOBALS['wp_rewrite']->extra_rules_top = [];
+		for ( $i = 0; $i < 10 && $this->request(); $i++ );
+		Anchor_Translate_Schema::maybe_install();
+		$this->assertSame( 0, $this->old_rows() );
+		$this->assertArrayNotHasKey( '^(es)(?:/(.*))?/?$', (array) get_option( 'rewrite_rules' ) );
+		$this->assertFalse( get_option( 'anchor_translate_budget' ) );
+		$this->assertSame( 7, Anchor_Translate_Spend_Ledger::warm_remaining(), 'Granted once.' );
+		$this->assertFalse( $this->request() );
+	}
+
+	public function test_no_request_spends_long_on_the_clean_up_and_only_one_does_it_at_a_time() {
+		global $wpdb;
+		delete_option( Anchor_Translate_Legacy::DONE_OPTION );
+		$this->old_version_runs( 3000 );
+		set_transient( Anchor_Translate_Admin_Actions::NOTICE . '1', [ 'type' => 'success' ], 60 );
+
+		$other = new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+		$lock  = Anchor_Translate_Named_Lock::name( 'legacy' );
+		$this->assertSame( '1', $other->get_var( "SELECT GET_LOCK('$lock', 0)" ) );
+		$this->request();
+		$this->assertSame( 6000, $this->old_rows(), 'Another request is at it.' );
+		$other->close();
+		usleep( 100000 );
+
+		$slow = static function ( $query ) {
+			usleep( 0 === strpos( $query, 'DELETE FROM' ) ? 20000 : 0 ); // A busy server.
+			return $query;
+		};
+		add_filter( 'query', $slow );
+		$started = microtime( true );
+		$this->request();
+		$this->assertLessThan( 0.25, microtime( true ) - $started );
+		remove_filter( 'query', $slow );
+		$left = $this->old_rows();
+		$this->assertLessThan( 6000, $left );
+		$this->assertGreaterThan( 0, $left );
+		$this->assertNotSame( '1', get_option( Anchor_Translate_Legacy::DONE_OPTION ) );
+		for ( $i = 0; $i < 100 && $this->request(); $i++ );
+		$this->assertSame( 0, $this->old_rows() );
+		$this->assertSame( '1', get_option( Anchor_Translate_Legacy::DONE_OPTION ) );
+		$this->assertNotFalse( get_transient( Anchor_Translate_Admin_Actions::NOTICE . '1' ), "The settings screen's own." );
+	}
+
+	public function test_the_clean_up_gets_there_on_a_very_slow_database() {
+		delete_option( Anchor_Translate_Legacy::DONE_OPTION );
+		$this->old_version_runs( 60 );
+		$slow = static function ( $query ) {
+			usleep( 0 === strpos( $query, 'DELETE FROM' ) ? 200000 : 0 );
+			return $query;
+		};
+		add_filter( 'query', $slow );
+		for ( $i = 0; $i < 6 && $this->request(); $i++ );
+		$this->assertSame( 0, $this->old_rows() );
+		$this->assertSame( '1', get_option( Anchor_Translate_Legacy::DONE_OPTION ) );
+	}
+
 	public function test_installed_schema_costs_no_extra_queries() {
 		global $wpdb;
 		Anchor_Translate_Schema::maybe_install();

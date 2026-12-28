@@ -53,6 +53,8 @@ class Anchor_Translate_Module {
             return;
         }
 
+        // One query for what every request asks for and usually does not exist.
+        wp_prime_option_caches( [ Anchor_Translate_Schema::VERSION_OPTION, Anchor_Translate_Legacy::DONE_OPTION, Anchor_Translate_Legacy::MARKER ] );
         Anchor_Translate_Legacy::hook();
         if ( ! is_admin() ) {
             $this->boot_frontend();

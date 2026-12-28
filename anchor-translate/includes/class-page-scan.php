@@ -218,12 +218,14 @@ class Anchor_Translate_Page_Scan {
     private function close_implied( string $name ): void {
         if ( isset( self::IMPLIED_END[ $name ] ) ) {
             [ $closes, $limits ] = self::IMPLIED_END[ $name ];
-            $at                  = $this->find( $closes, static function ( $open ) use ( $limits ) {
-                return in_array( $open, $limits, true );
-            } );
-            if ( null !== $at ) {
-                $this->pop( $at );
-            }
+            do {
+                $at = $this->find( $closes, static function ( $open ) use ( $limits ) {
+                    return in_array( $open, $limits, true );
+                } );
+                if ( null !== $at ) {
+                    $this->pop( $at );
+                }
+            } while ( null !== $at && 'optgroup' === $name ); // An open option, and then the group it is in.
         }
         if ( in_array( $name, self::ENDS_PARAGRAPH, true ) ) {
             $at = $this->find( [ 'p' ], static function ( $open ) {
@@ -361,6 +363,8 @@ class Anchor_Translate_Page_Scan {
         $names = [ 'title', 'placeholder', 'aria-label' ];
         if ( 'img' === $name || 'area' === $name ) {
             $names[] = 'alt';
+        } elseif ( 'option' === $name || 'optgroup' === $name ) {
+            $names[] = 'label'; // Shown instead of an option's text.
         } elseif ( 'input' === $name ) {
             $type = strtolower( trim( $this->value( 'type' ) ?? 'text' ) );
             if ( 'image' === $type ) {

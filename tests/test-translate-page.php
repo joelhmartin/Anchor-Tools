@@ -215,6 +215,16 @@ class Test_Translate_Page extends Anchor_Translate_TestCase {
 		$this->assertSame( $rtl, false !== strpos( $out, 'dir="rtl"' ) );
 	}
 
+	public function test_labels_of_options_and_their_groups_are_translated_and_values_are_not() {
+		$this->upper();
+		$html = '<select label="s t"><optgroup label="a b"><option value="c d" label="c d"></option><option label="e f">g h</option></optgroup></select><track label="i j">';
+		$this->assertSame(
+			'<select label="s t"><optgroup label="A B"><option value="c d" label="C D"></option><option value="g h" label="E F">G H</option></optgroup></select><track label="i j">',
+			$this->translator()->translate_fragment( $html, 'es', false )
+		);
+		$this->assertGreaterThan( Anchor_Translate_Memory::needs( '<option xlabel="a">' ), Anchor_Translate_Memory::needs( '<option label="aa">' ), 'Counted for memory.' );
+	}
+
 	public function excluded_shapes(): array {
 		return [
 			'same name nested'     => [ '<div class="notranslate"><div>a b</div>c d</div><p>e f</p>', '<div class="notranslate"><div>a b</div>c d</div><p>E F</p>' ],
@@ -224,6 +234,7 @@ class Test_Translate_Page extends Anchor_Translate_TestCase {
 			'svg self-closing title' => [ '<svg><title/><style/></svg><p>e f</p>', '<svg><title/><style/></svg><p>E F</p>' ],
 			'parent closes it'     => [ '<div><span class="notranslate">a b</div><p>e f</p>', '<div><span class="notranslate">a b</div><p>E F</p>' ],
 			'next list item'       => [ '<ul><li class="notranslate">a b<li>e f</ul>', '<ul><li class="notranslate">a b<li>E F</ul>' ],
+			'next option group'    => [ '<select><optgroup class="notranslate"><option value="1">a b<optgroup><option value="2">e f</select>', '<select><optgroup class="notranslate"><option value="1">a b<optgroup><option value="2">E F</select>' ],
 			'paragraph ends'       => [ '<p class="notranslate">a b<div>e f</div>', '<p class="notranslate">a b<div>E F</div>' ],
 			'never closed'         => [ '<p>e f</p><div class="notranslate">a b</span><p>c d</p>', '<p>E F</p><div class="notranslate">a b</span><p>c d</p>' ],
 			'stray inline closer'  => [ '<span class="notranslate"><div></span>a b</div></span><p>e f</p>', '<span class="notranslate"><div></span>a b</div></span><p>E F</p>' ],

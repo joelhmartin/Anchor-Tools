@@ -35,7 +35,7 @@ class Anchor_Translate_Memory {
 
     public static function needs( string $html ): int {
         $attributes = 0;
-        foreach ( [ ' title=', ' alt=', ' placeholder=', ' aria-label=' ] as $attribute ) {
+        foreach ( [ ' title=', ' alt=', ' placeholder=', ' aria-label=', ' label=' ] as $attribute ) {
             $attributes += substr_count( $html, $attribute );
         }
         return self::PER_TAG * substr_count( $html, '<' ) + self::PER_ATTRIBUTE * $attributes + self::PER_BYTE * strlen( $html );

@@ -16,8 +16,8 @@ class Test_Translate_Survival extends Anchor_Translate_TestCase {
 		parent::set_up();
 		$this->use_real_tables();
 		$wpdb->query( 'COMMIT' ); // The server has its own connection.
-		if ( ! self::$server || ! proc_get_status( self::$server )['running'] ) {
-			$this->serve( '64M' ); // Also when an earlier test brought it down.
+		if ( ! self::$server ) {
+			$this->serve( '64M' ); // Also when an earlier test got no answer.
 		}
 	}
 
@@ -32,6 +32,22 @@ class Test_Translate_Survival extends Anchor_Translate_TestCase {
 			proc_close( self::$server );
 			self::$server = null;
 		}
+	}
+
+	/**
+	 * After a request without an answer: how the server ended, or null when it is still there after five seconds.
+	 *
+	 * The connection closes before the process is gone. The kernel frees opcache's shared memory in between, which
+	 * takes milliseconds, or a few hundred on a busy machine, and the process counts as running meanwhile. So
+	 * wait, and never leave such a server to the next test.
+	 */
+	private static function exit_code(): ?int {
+		$until = microtime( true ) + 5;
+		do {
+			$state = proc_get_status( self::$server ); // Gives the exit code once, the first time it is not running.
+		} while ( $state['running'] && microtime( true ) < $until && ! usleep( 5000 ) );
+		self::stop();
+		return $state['running'] ? null : $state['exitcode'];
 	}
 
 	private function serve( string $limit ): void {
@@ -54,8 +70,8 @@ class Test_Translate_Survival extends Anchor_Translate_TestCase {
 	private function get( string $path, string $method = 'GET', string $cookie = '' ): array {
 		$answer = $this->ask( $path, $method, $cookie );
 		if ( ! $answer ) {
-			$state = proc_get_status( self::$server );
-			$this->fail( "No answer to $path: the test server " . ( $state['running'] ? 'did not reply in time.' : "died with exit code {$state['exitcode']}." ) );
+			$code = self::exit_code();
+			$this->fail( "No answer to $path: the test server " . ( null === $code ? 'is still running.' : "died with exit code $code." ) );
 		}
 		return $answer;
 	}
@@ -138,9 +154,9 @@ class Test_Translate_Survival extends Anchor_Translate_TestCase {
 		$answer  = $this->ask( '/es/no-memory/' );
 		$this->assertLessThan( 20, microtime( true ) - $started, 'Nobody is left waiting.' );
 		if ( ! $answer ) {
-			$state = proc_get_status( self::$server );
-			$this->assertFalse( $state['running'], 'A PHP that lives must answer.' );
-			$this->assertContains( $state['exitcode'], [ 1, 137 ], 'Ended by PHP itself, not by a crash.' );
+			$code = self::exit_code();
+			$this->assertNotNull( $code, 'A PHP that lives must answer.' );
+			$this->assertContains( $code, [ 1, 137 ], 'Ended by PHP itself, not by a crash.' );
 			return;
 		}
 		[ $status, $headers, $body ] = $answer;

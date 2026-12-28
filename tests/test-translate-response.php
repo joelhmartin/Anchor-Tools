@@ -337,6 +337,24 @@ class Test_Translate_Response extends Anchor_Translate_TestCase {
 		$this->assertStringContainsString( '<p>New one</p><p>OLD TWO</p>', $nearly['html'] );
 	}
 
+	public function test_a_page_with_an_unbought_body_is_not_the_translated_page_however_long_its_menu() {
+		$url  = $this->a_page();
+		$menu = '';
+		for ( $i = 0; $i < 60; $i++ ) {
+			$menu .= '<li><a href="#a">Item ' . chr( 97 + $i % 26 ) . $i . '</a></li>';
+		}
+		$this->visit( $url )->decide( 200, 'text/html', self::html( "<ul>$menu</ul>" ) );
+		$html   = self::html( "<ul>$menu</ul>" . str_repeat( '<p>' . str_repeat( 'The whole article. ', 20 ) . '</p>', 1 ) . '<p>' . str_repeat( 'More of it. ', 20 ) . '</p>' );
+		$result = $this->blocked( $url, $html );
+		$this->assertSame( [ 'redirect', 2 ], [ $result['action'], $result['missing'] ], '60 of 62 phrases, a third of the text.' );
+		$this->assertStringContainsString( '<html lang="en">', $result['html'] );
+
+		$_COOKIE = [ 'comment_author_x' => 'Jane' ];
+		$result  = $this->visit( $url )->decide( 200, 'text/html', $html );
+		$this->assertSame( [ 'send', true ], [ $result['action'], $result['uncached'] ] );
+		$this->assertStringContainsString( '<html lang="en">', $result['html'], 'Points at English.' );
+	}
+
 	private function blocked( string $url, string $html ): array {
 		$this->cap( 0 );
 		$result = $this->visit( $url )->decide( 200, 'text/html', $html );

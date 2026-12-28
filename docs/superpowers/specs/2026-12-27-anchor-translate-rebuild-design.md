@@ -25,7 +25,7 @@ The 2026-12-27 review reproduced these faults, all rooted in the site fetching i
 
 | Situation | Result |
 |---|---|
-| Buying blocked by cap, lock or breaker, under 90% of phrases stored | uncached 302 to the English URL |
+| Buying blocked by cap, lock, time limit or breaker, under 90% of the text (characters of the original) stored | uncached 302 to the English URL |
 | Buying blocked, 90% or more stored | translated page sent uncached, the rest in English |
 | Cart, checkout, account, password-protected page (GET) | uncached 302 to the English URL |
 | Not `text/html`, or status 5xx | passed through untouched |

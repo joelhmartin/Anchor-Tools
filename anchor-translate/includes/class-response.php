@@ -13,7 +13,7 @@ class Anchor_Translate_Response {
     /** Before anything else on shutdown; WordPress flushes all buffers at 1. */
     const PRIORITY = -1000;
 
-    /** With buying blocked, a page with at least this share of its phrases stored is sent anyway. */
+    /** With buying blocked, a page with at least this share of its text stored is sent anyway. */
     const ENOUGH = 0.9;
 
     /** Cookies of a visitor the site may greet by name. */
@@ -184,8 +184,7 @@ class Anchor_Translate_Response {
             return $this->english( $html );
         }
 
-        $stored = $page['total'] - $page['missing'];
-        $english = $stored < self::ENOUGH * $page['total'];
+        $english = $page['stored_share'] < self::ENOUGH;
         $action  = $page['blocked'] && $english ? 'redirect' : 'send';
         $seo     = new Anchor_Translate_Seo( $this->language );
         // Mostly English for want of buying, sent here or not: it must not pass for the translated page.

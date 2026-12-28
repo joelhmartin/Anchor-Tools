@@ -56,6 +56,8 @@ class Anchor_Translate_Segment {
     private $packed   = '';
     private $has_words = false;
     private $leaf      = false;
+    /** @var int */
+    private $characters = 0;
 
     /** Inline HTML as it appears in the page. decode() returns HTML. */
     public static function encode( string $html, array $preserve ): self {
@@ -98,7 +100,15 @@ class Anchor_Translate_Segment {
         return $this->has_words;
     }
 
+    /** Length of the page's own text in it, without tags and without phrases that are never translated. */
+    public function characters(): int {
+        return $this->characters;
+    }
+
     private function pack(): void {
+        foreach ( $this->items as $item ) {
+            $this->characters += 'text' === $item['t'] ? mb_strlen( $item['text'], 'UTF-8' ) : 0;
+        }
         $this->leaf   = $this->balanced && 1 === count( $this->items ) && 'text' === $this->items[0]['t'];
         $this->packed = serialize( $this->items ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions -- never leaves this object.
         $this->items  = [];

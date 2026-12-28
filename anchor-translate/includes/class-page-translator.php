@@ -30,13 +30,15 @@ class Anchor_Translate_Page_Translator {
 
     /**
      * @param bool $cache_only Use stored translations only; never call Google.
-     * @return array{html: string, missing: int, total: int, blocked: bool, failed: bool, too_large?: bool}
+     * @return array{html: string, missing: int, total: int, stored_share: float, blocked: bool, failed: bool, too_large?: bool}
      *         total: pieces with something to translate. missing: those left in the original language.
+     *         stored_share: how much of the page's text is translated, 0 to 1, by characters of the original. Counting
+     *         pieces would let a long menu outvote the article.
      *         blocked: buying them was refused or failed. Missing without blocked is a normal, final state.
      *         failed: something broke, or the page is too large for the memory there is: it is as it came.
      */
     public function translate( string $html, string $lang, bool $cache_only ): array {
-        $unchanged = [ 'html' => $html, 'missing' => 0, 'total' => 0, 'blocked' => false, 'failed' => false ];
+        $unchanged = [ 'html' => $html, 'missing' => 0, 'total' => 0, 'stored_share' => 1.0, 'blocked' => false, 'failed' => false ];
         if ( '' === $html || ! $this->language->is_enabled( $lang ) || ! class_exists( 'Anchor_Translate_Html_Reader', false ) ) {
             return $unchanged;
         }
@@ -69,15 +71,28 @@ class Anchor_Translate_Page_Translator {
             ? $this->buyer->translate( $segments, $lang, $cache_only )
             : [ 'found' => [], 'missing' => [], 'blocked' => false ];
 
+        $missing = self::characters( $segments, $bought['missing'] );
+        $all     = $missing + self::characters( $segments, array_keys( $bought['found'] ) );
+
         $out = $this->splice( $html, $scan, $bought['found'], $marks, $lang );
 
         return [
             'html'    => '' === $out ? $html : $out,
             'missing' => count( $bought['missing'] ),
             'total'   => count( $bought['missing'] ) + count( $bought['found'] ),
+            'stored_share' => $all ? 1 - $missing / $all : 1.0,
             'blocked' => $bought['blocked'],
             'failed'  => false,
         ];
+    }
+
+    /** @param Anchor_Translate_Segment[] $segments */
+    private static function characters( array $segments, array $keys ): int {
+        $sum = 0;
+        foreach ( $keys as $key ) {
+            $sum += $segments[ $key ]->characters();
+        }
+        return $sum;
     }
 
     private function scan( string $html, string $lang ): Anchor_Translate_Page_Scan {

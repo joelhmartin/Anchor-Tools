@@ -120,7 +120,7 @@ class Anchor_Translate_Phrase_Buyer {
             }
             $output = '' === $segment->wire
                 ? $segment->assemble( $have )
-                : ( isset( $have[ $segment->wire ] ) ? $segment->decode( $have[ $segment->wire ] ) : null );
+                : ( isset( $have[ $segment->wire ] ) ? $segment->decode( $have[ $segment->wire ], $lang ) : null );
             if ( null === $output ) {
                 $missing[] = $key;
             } else {

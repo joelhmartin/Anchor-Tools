@@ -13,6 +13,9 @@ class Anchor_Translate_Target_Codes {
      * Source: https://docs.cloud.google.com/translate/docs/languages, table "Neural Machine Translation model",
      * page last updated 2026-12-10, read 2026-12-28. That is the model the API used here (v2, "Basic") translates
      * with. The regional codes in the "Translation LLM" table (es-MX, zh-Hans) need the other API.
+     *
+     * The API's own list (GET /language/translate/v2/languages, read the same day) leaves out fil, fr-FR and
+     * pt-BR, which that table has. They are kept as documented; no translation into them has been tried yet.
      */
     const CODES = 'ab ace ach af ak alz am ar as awa ay az ba ban bbc be bem bew bg bho bik bm bn br bs bts btx bua ca ceb cgg chm ckb cnh co crh crs cs cv cy '
         . 'da de din doi dov dv dz ee el en eo es et eu fa ff fi fil fj fr fr-CA fr-FR fy ga gaa gd gl gn gom gu ha haw he hi hil hmn hr hrx ht hu hy '

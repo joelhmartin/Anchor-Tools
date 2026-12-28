@@ -32,6 +32,56 @@ class Test_Translate_Segment extends Anchor_Translate_TestCase {
 		$this->assertSame( 'Una visita <a href="/x">gratis</a>: llame <strong class="x">hoy</strong>.', $out );
 	}
 
+	/** What Google really answered on 2026-12-28: it puts a space between a closing tag and the mark after it. */
+	public function captured_spaces(): array {
+		return [
+			'commas and a full stop' => [
+				'We treat <a href="/tmj/">TMJ disorders</a>, <a href="/sleep/">sleep apnea</a> and <a href="/pain/">facial pain</a>.',
+				'Tratamos <a id="1">trastornos de la articulación temporomandibular</a> , <a id="2">apnea del sueño</a> y <a id="3">dolor facial</a> .',
+				'Tratamos <a href="/tmj/">trastornos de la articulación temporomandibular</a>, <a href="/sleep/">apnea del sueño</a> y <a href="/pain/">dolor facial</a>.',
+			],
+			'colons'                 => [
+				'Step <span>1</span>: fill in <a href="/form/">the form</a>. Step <span>2</span>: <strong>relax</strong>.',
+				'Paso <b id="1">1</b> : rellena <a id="2">el formulario</a> . Paso <b id="3">2</b> : <b id="4">relájate</b> .',
+				'Paso <span>1</span>: rellena <a href="/form/">el formulario</a>. Paso <span>2</span>: <strong>relájate</strong>.',
+			],
+			'question mark'          => [
+				'What&rsquo;s the difference between a <b>crown</b> and a <b>bridge</b>?',
+				'¿Cuál es la diferencia entre una <b id="1">corona</b> y un <b id="2">puente</b> ?',
+				'¿Cuál es la diferencia entre una <b>corona</b> y un <b>puente</b>?',
+			],
+			'preserved phrases'      => [
+				'Try <span class="brand">SmartXide</span>, the laser by Acme Corp, for <span style="color:red">faster healing</span>.',
+				'Pruebe <b id="1"><span translate="no" id="2">SmartXide</span></b> , el láser de <span translate="no" id="3">Acme Corp</span> , para <b id="4">una curación más rápida</b> .',
+				'Pruebe <span class="brand">SmartXide</span>, el láser de Acme Corp, para <span style="color:red">una curación más rápida</span>.',
+			],
+		];
+	}
+
+	/** @dataProvider captured_spaces */
+	public function test_a_space_google_puts_before_punctuation_is_removed( string $html, string $answer, string $expected ) {
+		$this->assertSame( $expected, $this->encode( $html, [ 'Acme Corp', 'SmartXide' ] )->decode( $answer, 'es' ) );
+	}
+
+	public function test_only_a_space_that_does_not_belong_there_is_removed() {
+		$segment = $this->encode( '<b>Why</b>? Read <a href="/x">this</a>, now.' );
+		$answer  = '<b id="1">Un</b> ? Deux <a id="2">trois</a> , quatre.';
+		$this->assertSame( '<b>Un</b>? Deux <a href="/x">trois</a>, quatre.', $segment->decode( $answer, 'es' ) );
+		foreach ( [ 'fr', 'fr-FR', 'fr-CA', 'FR_ca' ] as $french ) {
+			$this->assertSame( '<b>Un</b> ? Deux <a href="/x">trois</a>, quatre.', $segment->decode( $answer, $french ), $french );
+		}
+		$this->assertSame( "<b>Un</b>\u{00A0}: deux <a href=\"/x\">trois</a>.", $segment->decode( '<b id="1">Un</b>&nbsp;: deux <a id="2">trois</a> .', 'fr' ) );
+		$this->assertSame( '<b>一</b>。<a href="/x">二</a>，三', $segment->decode( '<b id="1">一</b> 。<a id="2">二</a> ，三', 'zh-CN' ) );
+		$this->assertSame( '<b>a</b>؟ <a href="/x">b</a>، c', $segment->decode( '<b id="1">a</b> ؟ <a id="2">b</a> ، c', 'ar' ) );
+
+		foreach ( [ '<b id="1">a</b> .5 <a id="2">b</a> ...', '<b id="1">a</b> - <a id="2">b</a> (c)', 'a , <b id="1">b</b> c <a id="2">d</a>' ] as $kept ) {
+			$this->assertSame( str_replace( [ ' id="1"', ' id="2"' ], [ '', ' href="/x"' ], $kept ), $segment->decode( $kept, 'es' ) );
+		}
+
+		$spaced = $this->encode( 'Hours <b>today</b> : nine to <a href="/x">five</a> .' );
+		$this->assertSame( 'Horas <b>hoy</b> : de nueve a <a href="/x">cinco</a> .', $spaced->decode( 'Horas <b id="1">hoy</b> : de nueve a <a id="2">cinco</a> .', 'es' ), 'The page writes it like that itself.' );
+	}
+
 	public function test_broken_placeholders_are_rejected() {
 		$segment = $this->encode( self::SENTENCE );
 		foreach ( [

@@ -35,6 +35,15 @@ class Anchor_Translate_Segment {
     /** The only tags read out of a translation. Anything else in it is text. */
     const RESPONSE_TAG = '/<\/?(?:a|b|br|span)(?=[\s\/>])(?:=\s*+"[^"]*+"|=\s*+\'[^\']*+\'|[^<>])*+>/i';
 
+    /**
+     * A space and then a punctuation mark that belongs to the word before it, not ".5" or "...". Google puts
+     * such a space after a closing tag.
+     */
+    const SPACED_MARK = '/^\s+(?=[.,:;?!)\]،؛؟](?![\p{L}\p{N}.])|[。，、：；？！])/u';
+
+    /** The same for French, which writes a space before : ; ? and ! */
+    const SPACED_MARK_FRENCH = '/^\s+(?=[.,)\]](?![\p{L}\p{N}.]))/u';
+
     const VOID_TAGS = [ 'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr' ];
 
     /** What \s matches beyond ASCII. */
@@ -184,33 +193,38 @@ class Anchor_Translate_Segment {
 
     /**
      * @param string $translated A translation of $this->wire, fresh or stored. Untrusted.
+     * @param string $lang       Its language, which decides the space before punctuation. Not needed to see if it fits.
      * @return string|null Null when its placeholders do not match, or it is empty.
      */
-    public function decode( string $translated ): ?string {
+    public function decode( string $translated, string $lang = '' ): ?string {
         if ( '' === $this->wire || self::REJECTED === $translated || ! mb_check_encoding( $translated, 'UTF-8' ) ) {
             return null;
         }
         try {
-            return $this->read( $translated );
+            return $this->read( $translated, $lang );
         } catch ( UnexpectedValueException $e ) {
             return null;
         }
     }
 
-    private function read( string $translated ): ?string {
+    private function read( string $translated, string $lang ): ?string {
         if ( $this->is_leaf() ) {
             $text = self::response_text( $translated );
             $item = $this->items()[0];
             return '' === $text ? null : $this->prefix . $this->out( $item['lead'] . $text . $item['trail'] ) . $this->suffix;
         }
-        $body = $this->match( self::trim_text( $translated ) );
+        $body = $this->match( self::trim_text( $translated ), $lang );
         return null === $body || '' === $body ? null : $this->prefix . $body . $this->suffix;
     }
 
     /** Strict decode: every placeholder exactly once, on its own element name, properly nested. */
-    private function match( string $translated ): ?string {
-        $by_id = [];
+    private function match( string $translated, string $lang ): ?string {
+        $by_id  = [];
+        $spaced = 'fr' === strtolower( substr( $lang, 0, 2 ) ) ? self::SPACED_MARK_FRENCH : self::SPACED_MARK;
         foreach ( $this->items() as $item ) {
+            if ( '' !== $spaced && 'text' === $item['t'] && self::search( self::SPACED_MARK, $item['lead'] . $item['text'], $m ) ) {
+                $spaced = ''; // The page itself writes a space there: leave them all.
+            }
             if ( isset( $item['id'] ) ) {
                 $by_id[ $item['id'] ] = $item;
             }
@@ -219,7 +233,7 @@ class Anchor_Translate_Segment {
             return $by_id ? null : $this->out( self::decode_entities( $translated ) );
         }
 
-        $state = [ 'out' => '', 'stack' => [], 'by_id' => $by_id ];
+        $state = [ 'out' => '', 'stack' => [], 'by_id' => $by_id, 'spaced' => $spaced, 'closed' => false ];
         $at    = 0;
         foreach ( $matches[0] as [ $tag, $offset ] ) {
             if ( ! $this->match_text( substr( $translated, $at, $offset - $at ), $state ) || ! $this->match_tag( $tag, $state ) ) {
@@ -240,10 +254,14 @@ class Anchor_Translate_Segment {
         if ( $state['stack'] && 'keep' === $state['stack'][ count( $state['stack'] ) - 1 ]['item']['t'] ) {
             return true; // Whatever became of a preserved phrase, the original has already been printed.
         }
-        if ( '' !== self::trim_text( self::decode_entities( $text ) ) ) {
+        $text = self::decode_entities( $text );
+        if ( '' !== self::trim_text( $text ) ) {
             self::mark_filled( $state['stack'] );
         }
-        $state['out'] .= $this->out( self::decode_entities( $text ) );
+        if ( $state['closed'] && '' !== $state['spaced'] && self::search( $state['spaced'], $text, $m ) ) {
+            $text = substr( $text, strlen( $m[0] ) );
+        }
+        $state['out'] .= $this->out( $text );
         return true;
     }
 
@@ -252,6 +270,7 @@ class Anchor_Translate_Segment {
         $closing = '/' === $m[1];
         $name    = strtolower( $m[2] );
 
+        $state['closed'] = $closing;
         if ( $closing ) {
             if ( 'br' === $name ) {
                 return true;

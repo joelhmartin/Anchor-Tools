@@ -50,6 +50,9 @@ class Anchor_Translate_Page_Translator {
             if ( ! Anchor_Translate_Memory::fits( $html ) ) {
                 throw new Anchor_Translate_Too_Large( 'Not enough memory to translate this page.' );
             }
+            if ( $snippets ) {
+                $snippets->leave_out( $this->excluded()[0] );
+            }
             if ( $snippets && ! Anchor_Translate_Memory::fits( $html, $snippets->all() ) ) {
                 $snippets = null; // The page can still be done without them.
             }
@@ -158,7 +161,8 @@ class Anchor_Translate_Page_Translator {
         return $sum;
     }
 
-    private function scan( string $html, string $lang ): Anchor_Translate_Page_Scan {
+    /** @return array [ class names, ids ] the owner excluded. */
+    private function excluded(): array {
         $classes = [];
         $ids     = [ 'wpadminbar' ]; // Staff tools, in the language staff use.
         foreach ( self::lines( $this->options['exclude_selectors'] ?? '' ) as $selector ) {
@@ -168,6 +172,11 @@ class Anchor_Translate_Page_Translator {
                 $ids[] = substr( $selector, 1 );
             }
         }
+        return [ $classes, $ids ];
+    }
+
+    private function scan( string $html, string $lang ): Anchor_Translate_Page_Scan {
+        [ $classes, $ids ] = $this->excluded();
 
         $seen     = [];
         $localize = function ( string $url, string $base ) use ( $lang, &$seen ) {

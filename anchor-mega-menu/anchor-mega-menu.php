@@ -298,12 +298,17 @@ class Anchor_Mega_Menu_Module {
                     'arrowOffset' => (int)$meta['arrow_offset'],
                 ],
                 /** This filter is documented in anchor-universal-popups/anchor-universal-popups.php */
-                'html' => apply_filters('anchor_tools_snippet_html', $meta['html'], 'mega_menu'),
+                'html' => apply_filters('anchor_tools_snippet_html', $meta['html'], 'mega_menu', self::wrapper_classes($meta)),
                 'css' => $meta['css'],
                 'js' => $meta['js'],
             ];
         }
         return $items;
+    }
+
+    /** Classes that frontend.js puts around a menu's HTML, outermost first: keep in step with createPanel() and open(). */
+    private static function wrapper_classes($meta){
+        return ['mm-panel', 'mm-anim-' . $meta['animation'], 'mm-pos-' . ($meta['position'] ?: 'below'), 'mm-open', 'mm-viewport'];
     }
 
     private function get_renderable_snippet($post_id){

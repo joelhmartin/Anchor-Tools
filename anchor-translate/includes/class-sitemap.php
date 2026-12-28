@@ -3,7 +3,8 @@
  * Anchor Translate — /anchor-translate-sitemap.xml: the translated addresses of the site's public posts.
  *
  * An index of parts (/anchor-translate-sitemap-1.xml). The English addresses are in the site's own sitemap, and here
- * as alternates. What is left out is decided in the query, so parts are full and nothing has to be counted twice.
+ * as alternates. What is left out is decided in the query, apart from a few rare cases that need the post itself: they
+ * only make a part shorter.
  */
 
 if ( ! defined( 'ABSPATH' ) ) exit;
@@ -126,7 +127,7 @@ class Anchor_Translate_Sitemap {
 
     private function entries( int $id ): string {
         $url = get_permalink( $id );
-        if ( ! $url || ! Anchor_Translate_Seo::names_public_content( $url ) || $this->is_copy( $id, $url ) ) {
+        if ( ! $url || ! Anchor_Translate_Seo::names_public_content( $url ) || $this->is_copy( $id, $url ) || self::is_shop_page( $id ) ) {
             return '';
         }
         $links = '';
@@ -155,6 +156,16 @@ class Anchor_Translate_Sitemap {
             }
         }
         return false;
+    }
+
+    /**
+     * Whether this is one more cart, checkout or account page, beside those set in WooCommerce. Told by its content, and
+     * so not in the query, which would have to read that of every page.
+     */
+    private static function is_shop_page( int $id ): bool {
+        $post = get_post( $id );
+        return 'page' === $post->post_type && function_exists( 'wc_get_page_id' )
+            && preg_match( '#\[woocommerce_(?:cart|checkout|my_account)|<!-- wp:woocommerce/(?:cart|checkout) #i', $post->post_content );
     }
 
     /** @return string[] Languages to list; none when this site has no translated pages to offer. */
@@ -200,13 +211,7 @@ class Anchor_Translate_Sitemap {
             $where[] = '( p.post_type NOT IN ' . $any( $noindex['rank_math'] ) . " OR EXISTS ( $meta $rank " . $like( '"index"' ) . ' ) )';
         }
         if ( function_exists( 'wc_get_page_id' ) ) {
-            // The pages is_cart(), is_checkout() and is_account_page() recognise.
             $where[] = 'p.ID NOT IN (' . implode( ',', array_map( 'intval', array_map( 'wc_get_page_id', [ 'cart', 'checkout', 'myaccount' ] ) ) ) . ')';
-            $shop    = [];
-            foreach ( [ '[woocommerce_cart', '[woocommerce_checkout', '[woocommerce_my_account', '<!-- wp:woocommerce/cart ', '<!-- wp:woocommerce/checkout ' ] as $text ) {
-                $shop[] = 'p.post_content LIKE ' . $like( $text );
-            }
-            $where[] = "NOT ( p.post_type = 'page' AND ( " . implode( ' OR ', $shop ) . ' ) )';
         }
         return $wpdb->remove_placeholder_escape( "FROM {$wpdb->posts} p WHERE " . implode( ' AND ', $where ) );
     }

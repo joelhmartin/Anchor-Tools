@@ -12,23 +12,47 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 
 class Anchor_Translate_Snippets {
 
-    /** Properties the scripts read HTML from. The ones for CSS and JavaScript are not looked at. */
-    const FIELDS = [ 'html', 'shortcode_content' ];
+    /** A statement that gives one of the modules' variables its value, as wp_localize_script() writes it. */
+    const ASSIGNMENT = '/(?:^|[;{}>\n]|\*\/)\s*+(?:(?:var|let|const)\s++|window\s*+\.\s*+)?(?:UP|MM)_SNIPPETS\s*+=\s*+(?=\[)/';
+
+    /** Properties of a popup or menu that hold HTML. The ones for CSS and JavaScript are not looked at. */
+    const FIELDS = [ '"html"', '"shortcode_content"' ];
 
     /** @var array hash => HTML */
     private $noted = [];
+    /** @var array hash => [ class => true ] of the elements it will be shown in. */
+    private $wrappers = [];
 
     /** Only for a page served in another language: on English pages the filter does nothing. */
     public function hook(): void {
-        add_filter( 'anchor_tools_snippet_html', [ $this, 'note' ], PHP_INT_MAX );
+        add_filter( 'anchor_tools_snippet_html', [ $this, 'note' ], PHP_INT_MAX, 3 );
     }
 
-    /** @return mixed What it was given. */
-    public function note( $html ) {
+    /**
+     * @param string[] $wrappers Classes of the elements the module's script puts around it.
+     * @return mixed What it was given.
+     */
+    public function note( $html, $module = '', $wrappers = [] ) {
         if ( is_string( $html ) && '' !== trim( $html ) ) {
-            $this->noted[ md5( $html ) ] = $html;
+            $id                    = md5( $html );
+            $this->noted[ $id ]    = $html;
+            $this->wrappers[ $id ] = ( $this->wrappers[ $id ] ?? [] ) + array_fill_keys( (array) $wrappers, true );
         }
         return $html;
+    }
+
+    /**
+     * Forget what is shown inside an element of an excluded class. HTML used twice goes when one of the two is excluded:
+     * excluded text must never be sent.
+     *
+     * @param string[] $classes
+     */
+    public function leave_out( array $classes ): void {
+        foreach ( $this->wrappers as $id => $wrappers ) {
+            if ( array_intersect_key( $wrappers, array_flip( $classes ) ) ) {
+                unset( $this->noted[ $id ] );
+            }
+        }
     }
 
     /** @return string[] */
@@ -45,22 +69,57 @@ class Anchor_Translate_Snippets {
     public function find( string $page, array $scripts ): array {
         $found = [];
         foreach ( $this->noted ? $scripts : [] as [ $start, $end ] ) {
-            foreach ( self::FIELDS as $field ) {
-                $key = '"' . $field . '":"';
-                for ( $at = $start; false !== ( $at = strpos( $page, $key, $at ) ) && $at < $end; ) {
-                    $at     += strlen( $key ) - 1;
-                    $close   = self::end_of_string( $page, $at );
-                    $literal = substr( $page, $at, $close - $at );
+            $script = substr( $page, $start, $end - $start );
+            if ( ! preg_match_all( self::ASSIGNMENT, $script, $m, PREG_OFFSET_CAPTURE ) ) {
+                continue;
+            }
+            $done = 0;
+            foreach ( $m[0] as [ $statement, $at ] ) {
+                if ( $at < $done ) {
+                    continue; // Inside the array before.
+                }
+                [ $strings, $done ] = self::read_array( $script, $at + strlen( $statement ) );
+                foreach ( $strings as [ $from, $to ] ) {
                     // Decoded, because WordPress and optimisers differ in what they escape.
-                    $html = json_decode( $literal );
+                    $html = json_decode( substr( $script, $from, $to - $from ) );
                     if ( is_string( $html ) && isset( $this->noted[ md5( $html ) ] ) ) {
-                        $found[] = [ $at, $close, md5( $html ) ];
+                        $found[] = [ $start + $from, $start + $to, md5( $html ) ];
                     }
-                    $at = $close;
                 }
             }
         }
         return $found;
+    }
+
+    /**
+     * Read a JSON array of objects.
+     *
+     * @return array [ [ start, end ] of the value of each of the FIELDS, the byte after the array ]. No values when it
+     *               does not end.
+     */
+    private static function read_array( string $script, int $at ): array {
+        $values = [];
+        $field  = false; // Whether the last string was the name of one of the FIELDS.
+        for ( $length = strlen( $script ), $depth = 0; $at < $length; ) {
+            $at += strcspn( $script, '"[]{},', $at );
+            $c   = $script[ $at ] ?? '';
+            if ( '"' === $c ) {
+                $end = self::end_of_string( $script, $at );
+                if ( $field ) {
+                    $values[] = [ $at, $end ];
+                }
+                $field = 2 === $depth && ! $field && in_array( substr( $script, $at, min( 20, $end - $at ) ), self::FIELDS, true );
+                $at    = $end;
+                continue;
+            }
+            $field  = false;
+            $depth += '[' === $c || '{' === $c ? 1 : ( ']' === $c || '}' === $c ? -1 : 0 );
+            $at++;
+            if ( 0 === $depth ) {
+                return [ $values, $at ];
+            }
+        }
+        return [ [], $length ];
     }
 
     /** @return string|null A JSON string that is safe inside a script, or null when it cannot be written. */

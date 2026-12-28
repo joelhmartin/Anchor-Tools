@@ -2,11 +2,12 @@
 /**
  * Anchor Translate — one read through a page, noting by byte offset what may be translated or re-linked.
  *
- * Nothing is changed here. Elements are tracked the way a browser closes them, closely enough that excluded
- * content neither leaks out nor swallows the rest of the page.
+ * Nothing is changed here. Anchor_Translate_Open_Elements knows what is open, and so what is excluded.
  */
 
 if ( ! defined( 'ABSPATH' ) ) exit;
+
+require_once __DIR__ . '/class-open-elements.php';
 
 class Anchor_Translate_Page_Scan {
 
@@ -26,28 +27,6 @@ class Anchor_Translate_Page_Scan {
     const WHOLE = [ 'iframe', 'noembed', 'noframes', 'script', 'style', 'textarea', 'title', 'xmp' ];
 
     const VOID_TAGS = [ 'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'keygen', 'link', 'meta', 'param', 'source', 'track', 'wbr' ];
-
-    /** opened element => [ what it closes, how far up to look ]. */
-    const IMPLIED_END = [
-        'li'       => [ [ 'li' ], [ 'menu', 'ol', 'ul' ] ],
-        'dt'       => [ [ 'dd', 'dt' ], [ 'dl' ] ],
-        'dd'       => [ [ 'dd', 'dt' ], [ 'dl' ] ],
-        'option'   => [ [ 'option' ], [ 'datalist', 'optgroup', 'select' ] ],
-        'optgroup' => [ [ 'optgroup', 'option' ], [ 'select' ] ],
-        'tr'       => [ [ 'tr' ], [ 'table' ] ],
-        'td'       => [ [ 'td', 'th' ], [ 'table', 'tr' ] ],
-        'th'       => [ [ 'td', 'th' ], [ 'table', 'tr' ] ],
-    ];
-
-    /** Opening one of these ends an open paragraph. */
-    const ENDS_PARAGRAPH = [ 'address', 'article', 'aside', 'blockquote', 'dd', 'details', 'div', 'dl', 'dt', 'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'li', 'main', 'menu', 'nav', 'ol', 'p', 'pre', 'section', 'table', 'ul' ];
-
-    /** A tag inside one of these cannot close, or end by implication, an element around it. */
-    const BOUNDARY = [ 'applet', 'caption', 'html', 'marquee', 'object', 'table', 'td', 'template', 'th' ];
-
-    /** Parts of a table can be closed from inside a cell or caption, up to the table they belong to. */
-    const TABLE_PARTS    = [ 'caption', 'colgroup', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr' ];
-    const TABLE_BOUNDARY = [ 'html', 'table', 'template' ];
 
     const META_TEXT = [ 'description', 'og:description', 'og:title', 'twitter:description', 'twitter:title' ];
 
@@ -77,13 +56,10 @@ class Anchor_Translate_Page_Scan {
     private $base;
     private $based = false;
 
-    /** @var array Open elements: [ name, excluded, opaque, start ]. */
-    private $stack = [];
-    /** @var array name => how many are open. */
-    private $open     = [];
-    private $excluded = 0;
-    private $opaque   = 0;
-    private $foreign  = false;
+    /** @var Anchor_Translate_Open_Elements */
+    private $open;
+    /** @var bool Whether the reader is in SVG or MathML. */
+    private $foreign = false;
     /** @var array|null The sentence being read: [ start, end, has text ]. */
     private $run = null;
 
@@ -99,6 +75,7 @@ class Anchor_Translate_Page_Scan {
         $this->ids      = $ids;
         $this->localize = $localize;
         $this->base     = $base;
+        $this->open     = new Anchor_Translate_Open_Elements();
         $this->reader   = new Anchor_Translate_Html_Reader( $html );
         $this->read();
     }
@@ -126,31 +103,28 @@ class Anchor_Translate_Page_Scan {
         $this->flush();
     }
 
-    private function skipping(): bool {
-        return $this->excluded > 0 || $this->opaque > 0;
-    }
-
     private function text( int $start, int $end ): void {
-        if ( $this->skipping() || strspn( $this->html, " \t\r\n\f", $start, $end - $start ) === $end - $start ) {
+        if ( $this->open->skipping() || strspn( $this->html, " \t\r\n\f", $start, $end - $start ) === $end - $start ) {
             return;
         }
-        if ( empty( $this->open['option'] ) ) {
+        if ( ! $this->open->has( 'option' ) ) {
             $this->extend( $start, $end, true );
             return;
         }
-        $top = $this->stack[ count( $this->stack ) - 1 ];
+        $top = $this->open->top();
         if ( 'option' === $top['name'] && isset( $this->options[ $top['start'] ] ) ) {
             $this->options[ $top['start'] ]['texts'][] = [ $start, $end, $this->reader->get_modifiable_text() ];
         }
     }
 
     private function opener( string $name, int $start, int $end ): void {
-        $this->close_implied( $name );
-
         $excluded = $this->is_excluded();
-        $hidden   = $excluded || $this->skipping();
+        $opened   = $this->open->make_room( $name, $excluded );
+        $this->read_as_html_again();
+
+        $hidden   = $excluded || $this->open->skipping();
         $inline   = in_array( $name, self::INLINE, true );
-        $foreign  = 'svg' === $name || 'math' === $name || ! empty( $this->open['svg'] ) || ! empty( $this->open['math'] );
+        $foreign  = 'svg' === $name || 'math' === $name || $this->open->has( 'svg' ) || $this->open->has( 'math' );
         $empty    = in_array( $name, self::VOID_TAGS, true )
             || ( $foreign && $this->reader->has_self_closing_flag() )
             || ( ! $this->foreign && in_array( $name, self::WHOLE, true ) );
@@ -163,34 +137,44 @@ class Anchor_Translate_Page_Scan {
             }
         }
 
-        if ( $excluded || ( ! $inline && ! in_array( $name, self::INLINE_OPAQUE, true ) && ! $this->opaque ) ) {
+        if ( $excluded || ( ! $inline && ! in_array( $name, self::INLINE_OPAQUE, true ) && ! $this->open->in_opaque() ) ) {
             $this->flush();
         } elseif ( $inline && ! $hidden ) {
             $this->extend( $start, $end, false );
         }
-        if ( ! empty( $this->open['option'] ) ) {
+        if ( $this->open->has( 'option' ) ) {
             $this->spoil_option();
         }
-        if ( $empty ) {
+        if ( 'html' === $name || 'body' === $name ) {
+            // A second one adds its attributes to the first, and neither ends before the page does.
+            if ( $excluded ) {
+                $this->open->exclude_the_rest();
+                $this->runs    = [];
+                $this->options = [];
+            }
+            return;
+        }
+        if ( $empty || null === $opened ) {
             return;
         }
 
-        $opaque        = in_array( $name, self::OPAQUE, true );
-        $this->stack[] = [ 'name' => $name, 'excluded' => $excluded, 'opaque' => $opaque, 'start' => $start ];
-        $this->open[ $name ] = ( $this->open[ $name ] ?? 0 ) + 1;
-        $this->excluded     += (int) $excluded;
-        $this->opaque       += (int) $opaque;
+        $this->open->open( $opened, $excluded, in_array( $name, self::OPAQUE, true ), $start );
         if ( ( 'svg' === $name || 'math' === $name ) && ! $this->foreign ) {
             $this->foreign = $this->reader->read_as( $name );
         }
     }
 
+    private function read_as_html_again(): void {
+        if ( $this->foreign && ! $this->open->has( 'svg' ) && ! $this->open->has( 'math' ) ) {
+            $this->foreign = ! $this->reader->read_as( 'html' );
+        }
+    }
+
     /** Markup inside an option means its text could not be pinned as its value: leave that option alone. */
     private function spoil_option(): void {
-        for ( $i = count( $this->stack ) - 1; $i >= 0; $i-- ) {
-            $start = $this->stack[ $i ]['start'];
-            if ( isset( $this->options[ $start ] ) ) {
-                $this->options[ $start ]['mixed'] = true;
+        foreach ( $this->open->innermost_first() as $entry ) {
+            if ( isset( $this->options[ $entry['start'] ] ) ) {
+                $this->options[ $entry['start'] ]['mixed'] = true;
                 return;
             }
         }
@@ -201,24 +185,16 @@ class Anchor_Translate_Page_Scan {
             return;
         }
         $inline = in_array( $name, self::INLINE, true );
-        // As in a browser, a stray </span> does not reach past a block to close something outside it, nor a stray
-        // </div> out of a table cell.
-        $limits = self::boundary( $name );
-        $at     = $this->find( [ $name ], static function ( $open ) use ( $inline, $limits ) {
-            return $inline ? ! in_array( $open, self::INLINE, true ) : in_array( $open, $limits, true );
-        } );
-        if ( null === $at ) {
-            if ( ! $inline && ! $this->skipping() ) {
+        $popped = 'html' === $name || 'body' === $name ? null : $this->open->close( $name );
+        $this->read_as_html_again();
+        if ( $this->open->skipping() ) {
+            return;
+        }
+        if ( null === $popped ) {
+            if ( ! $inline ) {
                 $this->flush();
             }
-            return;
-        }
-
-        $popped = $this->pop( $at );
-        if ( $this->skipping() ) {
-            return;
-        }
-        if ( array_filter( array_column( $popped, 'excluded' ) ) ) {
+        } elseif ( array_filter( array_column( $popped, 'excluded' ) ) ) {
             $this->flush();
         } elseif ( 1 === count( $popped ) && in_array( $name, self::INLINE_OPAQUE, true ) ) {
             $this->extend( $popped[0]['start'], $end, false );
@@ -227,73 +203,6 @@ class Anchor_Translate_Page_Scan {
         } elseif ( $this->run ) {
             $this->extend( $this->run[0], $end, false );
         }
-    }
-
-    private function close_implied( string $name ): void {
-        if ( isset( self::IMPLIED_END[ $name ] ) ) {
-            [ $closes, $limits ] = self::IMPLIED_END[ $name ];
-            $limits              = array_merge( $limits, self::boundary( $name ) );
-            do {
-                $at = $this->find( $closes, static function ( $open ) use ( $limits ) {
-                    return in_array( $open, $limits, true );
-                } );
-                if ( null !== $at ) {
-                    $this->pop( $at );
-                }
-            } while ( null !== $at && 'optgroup' === $name ); // An open option, and then the group it is in.
-        }
-        if ( in_array( $name, self::ENDS_PARAGRAPH, true ) ) {
-            $at = $this->find( [ 'p' ], static function ( $open ) {
-                return ! in_array( $open, self::INLINE, true );
-            } );
-            if ( null !== $at ) {
-                $this->pop( $at );
-            }
-        }
-    }
-
-    /** @return string[] Open elements that a tag of this name does not reach past. */
-    private static function boundary( string $name ): array {
-        if ( in_array( $name, self::TABLE_PARTS, true ) ) {
-            return self::TABLE_BOUNDARY;
-        }
-        return 'li' === $name ? array_merge( self::BOUNDARY, [ 'ol', 'ul' ] ) : self::BOUNDARY;
-    }
-
-    /** @return int|null Stack position of the innermost of $names, looking no further than $stops allows. */
-    private function find( array $names, callable $stops ): ?int {
-        $any = false;
-        foreach ( $names as $name ) {
-            $any = $any || ! empty( $this->open[ $name ] );
-        }
-        if ( ! $any ) {
-            return null;
-        }
-        for ( $i = count( $this->stack ) - 1; $i >= 0; $i-- ) {
-            if ( in_array( $this->stack[ $i ]['name'], $names, true ) ) {
-                return $i;
-            }
-            if ( $stops( $this->stack[ $i ]['name'] ) ) {
-                break;
-            }
-        }
-        return null;
-    }
-
-    /** Close the element at $at and everything inside it. */
-    private function pop( int $at ): array {
-        $popped = [];
-        while ( count( $this->stack ) > $at ) {
-            $entry = array_pop( $this->stack );
-            $this->open[ $entry['name'] ]--;
-            $this->excluded -= (int) $entry['excluded'];
-            $this->opaque   -= (int) $entry['opaque'];
-            array_unshift( $popped, $entry );
-        }
-        if ( $this->foreign && empty( $this->open['svg'] ) && empty( $this->open['math'] ) ) {
-            $this->foreign = ! $this->reader->read_as( 'html' );
-        }
-        return $popped;
     }
 
     private function extend( int $start, int $end, bool $has_text ): void {

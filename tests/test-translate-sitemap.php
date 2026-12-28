@@ -148,6 +148,24 @@ class Test_Translate_Sitemap extends Anchor_Translate_TestCase {
 		$this->assertSame( [ '/es/shop/', '/pt-br/shop/' ], self::listed( $this->sitemap() ) );
 	}
 
+	/** Content can be megabytes in all: only that of the posts being written out is loaded, 100 at a time. */
+	public function test_no_query_searches_the_content_of_posts() {
+		if ( ! function_exists( 'wc_get_page_id' ) ) {
+			$this->markTestSkipped( 'Needs WooCommerce.' );
+		}
+		$this->add( 'about' );
+		$queries = [];
+		add_filter( 'query', static function ( $query ) use ( &$queries ) {
+			$queries[] = $query;
+			return $query;
+		} );
+		$sitemap = $this->sitemap();
+		$this->assertNotNull( $sitemap->index() );
+		$this->assertNotNull( $sitemap->part( 1 ) );
+		$this->assertNotEmpty( $queries );
+		$this->assertSame( [], preg_grep( '/post_content/', $queries ) );
+	}
+
 	public function test_a_full_part_starts_a_new_one_and_the_index_names_them_all() {
 		foreach ( range( 1, 5 ) as $i ) {
 			$this->add( "page-$i" ); // Two languages each, four addresses a part.

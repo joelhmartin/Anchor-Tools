@@ -72,15 +72,16 @@ class Test_Translate_Snippets extends Anchor_Translate_TestCase {
 	}
 
 	/** Prepare a request: null for an English page, where the module makes no response. */
-	private function visit( string $uri, array $headers = [] ): ?Anchor_Translate_Response {
+	private function visit( string $uri, array $headers = [], string $excluded = '' ): ?Anchor_Translate_Response {
+		$options                = [ 'exclude_selectors' => $excluded ] + self::OPTIONS;
 		$_SERVER['REQUEST_URI'] = $uri;
-		$language               = new Anchor_Translate_Language( self::OPTIONS );
+		$language               = new Anchor_Translate_Language( $options );
 		$translated             = Anchor_Translate_Request::boot( $language );
 		$this->go_to( $_SERVER['REQUEST_URI'] );
 		if ( ! $translated ) {
 			return null;
 		}
-		return new class( $language, self::OPTIONS, $headers ) extends Anchor_Translate_Response {
+		return new class( $language, $options, $headers ) extends Anchor_Translate_Response {
 			private $headers;
 			public function __construct( $language, $options, $headers ) {
 				$this->headers = $headers;
@@ -261,9 +262,155 @@ class Test_Translate_Snippets extends Anchor_Translate_TestCase {
 		$response = $this->visit( '/es/about/' );
 		apply_filters( 'anchor_tools_snippet_html', '<p>Hello</p>', 'mega_menu' );
 		$json = '"html":"<p>Hello</p>"';
-		$page = '<html><body><p>5</p><code>' . esc_html( $json ) . '</code><!-- ' . $json . ' --><div class="notranslate"><script>var a = {' . $json . '};</script></div></body></html>';
+		$json = 'var MM_SNIPPETS = [{' . $json . '}];';
+		$page = '<html><body><p>5</p><code>' . esc_html( $json ) . '</code><!-- ' . $json . ' --><div class="notranslate"><script>' . $json . '</script></div></body></html>';
 		$this->assertSame( str_replace( '<html>', '<html lang="es">', $page ), $response->decide( 200, 'text/html', $page )['html'] );
 		$this->assertSame( [], $this->google_calls() );
+	}
+
+	public function wrappers(): array {
+		$popup = 'anchor-universal-popups/assets/frontend.js';
+		$menu  = 'anchor-mega-menu/frontend.js';
+		$video = [ 'mode' => 'youtube', 'video_id' => 'abc', 'popup_style' => 'theater' ];
+		$text  = [ 'mode' => 'shortcode', 'shortcode' => self::POPUP, 'html' => '' ];
+		return [
+			'popup, outermost'         => [ 'popup', [], 'up-modal', $popup ],
+			'popup, its default style' => [ 'popup', [], 'up-style-modal', $popup ],
+			'popup, its own style'     => [ 'popup', [ 'popup_style' => 'drawer-left' ], 'up-style-drawer-left', $popup ],
+			'popup, its entrance'      => [ 'popup', [ 'entrance_effect' => 'fade' ], 'up-enter-fade', $popup ],
+			'popup, wrap'              => [ 'popup', [], 'up-content-wrap', $popup ],
+			'popup, content'           => [ 'popup', [], 'up-content__inner', $popup ],
+			'popup with a shortcode'   => [ 'popup', $text, 'up-content__inner', $popup ],
+			'video popup, outermost'   => [ 'popup', $video, 'up-modal', $popup ],
+			'video popup, its style'   => [ 'popup', $video, 'up-style-theater', $popup ],
+			'video popup, dialog'      => [ 'popup', $video, 'up-modal__dialog', $popup ],
+			'video popup, content'     => [ 'popup', $video, 'up-video-after', $popup ],
+			'menu, outermost'          => [ 'menu', [], 'mm-panel', $menu ],
+			'menu, its animation'      => [ 'menu', [ 'animation' => 'slide' ], 'mm-anim-slide', $menu ],
+			'menu, its position'       => [ 'menu', [ 'position' => 'above' ], 'mm-pos-above', $menu ],
+			'menu, open'               => [ 'menu', [], 'mm-open', $menu ],
+			'menu, content'            => [ 'menu', [], 'mm-viewport', $menu ],
+		];
+	}
+
+	/**
+	 * The script puts the HTML in elements that are not on the page yet: excluding one of those counts too.
+	 *
+	 * @dataProvider wrappers
+	 */
+	public function test_a_wrapper_that_the_script_builds_can_be_excluded( string $module, array $meta, string $class, string $script ) {
+		$this->no_video_lookups();
+		$this->popup( 'popup' === $module ? $meta : [ 'html' => '<p>Other popup</p>' ] );
+		$this->menu( 'menu' === $module ? $meta : [ 'html' => '<p>Other menu</p>' ] );
+		$response = $this->visit( '/es/about/', [], ".elsewhere\n.$class" );
+		$page     = $this->render();
+		$after    = self::data( $response->decide( 200, 'text/html', $page )['html'] );
+		$name     = 'popup' === $module ? 'UP_SNIPPETS' : 'MM_SNIPPETS';
+		$other    = 'popup' === $module ? 'MM_SNIPPETS' : 'UP_SNIPPETS';
+
+		$this->assertSame( self::data( $page )[ $name ], $after[ $name ] );
+		$this->assertStringContainsString( 'OTHER', $after[ $other ][0]['html'], 'The other module is not affected.' );
+		$this->assertStringContainsString( 'Hello there', $this->sent() );
+		$this->assertStringNotContainsString( 'popup' === $module ? 'checkup' : 'implants', $this->sent() );
+
+		// The list is written by hand beside the module's markup: it must name what the script really uses.
+		$built = preg_replace( '/^(up-style|up-enter|mm-anim|mm-pos)-.*/', '$1-', $class );
+		$this->assertMatchesRegularExpression( "/['\" ]" . preg_quote( $built, '/' ) . "['\" ]/", file_get_contents( ANCHOR_TOOLS_PLUGIN_DIR . $script ) );
+	}
+
+	public function other_wrappers(): array {
+		return [
+			'another style'          => [ [], 'up-style-theater' ],
+			'the close button'       => [ [], 'up-modal__close' ],
+			'content of a video one' => [ [], 'up-video-after' ],
+			'content of a text one'  => [ [ 'mode' => 'youtube', 'video_id' => 'abc' ], 'up-content__inner' ],
+		];
+	}
+
+	/** @dataProvider other_wrappers */
+	public function test_a_class_that_is_not_around_the_popup_does_not_exclude_it( array $meta, string $class ) {
+		$this->no_video_lookups();
+		$this->popup( $meta );
+		$html = $this->visit( '/es/about/', [], ".$class" )->decide( 200, 'text/html', $this->render() )['html'];
+		$this->assertStringContainsString( 'FREE <b>CHECKUP</b> TODAY', self::data( $html )['UP_SNIPPETS'][0]['html'] );
+	}
+
+	/** The scripts add their panels to the body itself. */
+	public function test_an_excluded_body_excludes_popups_and_menus() {
+		$this->popup();
+		$this->menu();
+		$page = str_replace( '<body>', '<body class="home page-id-5">', $this->render() );
+		$this->visit( '/es/about/', [], '.page-id-5' )->decide( 200, 'text/html', $page );
+		$this->assertSame( [], $this->google_calls() );
+	}
+
+	/** Nothing may be bought for the excluded one, and the page does not say which of the two is which. */
+	public function test_the_same_html_in_an_excluded_and_another_popup_stays_english() {
+		$this->popup( [ 'popup_style' => 'theater' ] );
+		$this->popup();
+		$this->popup( [ 'popup_style' => 'drawer-left' ] );
+		$this->visit( '/es/about/', [], '.up-style-modal' )->decide( 200, 'text/html', $this->render() );
+		$this->assertStringNotContainsString( 'checkup', $this->sent() );
+	}
+
+	public function other_scripts(): array {
+		$array = '[{"html":"<p>Hello</p>"}]';
+		return [
+			'parsed from a string'   => [ "var MM_SNIPPETS = JSON.parse('$array');" ],
+			'inside a string'        => [ "eval('var MM_SNIPPETS = $array');" ],
+			'another variable'       => [ "var OTHER = $array;" ],
+			'a longer name'          => [ "var MY_MM_SNIPPETS = $array;" ],
+			'a property'             => [ "x.MM_SNIPPETS = $array;" ],
+			'after the array'        => [ "var MM_SNIPPETS = [{\"css\":\"]\"}]; var OTHER = $array;" ],
+			'deeper in the array'    => [ "var MM_SNIPPETS = [{\"x\":$array}];" ],
+			'only read'              => [ "if (MM_SNIPPETS == $array) {}" ],
+			'an array without end'   => [ 'var MM_SNIPPETS = [{"html":"<p>Hello</p>' ],
+		];
+	}
+
+	/** @dataProvider other_scripts */
+	public function test_only_the_two_variables_are_rewritten( string $script ) {
+		$response = $this->visit( '/es/about/' );
+		apply_filters( 'anchor_tools_snippet_html', '<p>Hello</p>', 'mega_menu' );
+		$page = '<html><body><p>5</p><script>' . $script . '</script></body></html>';
+		$this->assertSame( str_replace( '<html>', '<html lang="es">', $page ), $response->decide( 200, 'text/html', $page )['html'] );
+		$this->assertSame( [], $this->google_calls() );
+	}
+
+	public function test_assignments_as_wordpress_and_optimisers_write_them() {
+		$found = static function ( string $script ): int {
+			$snippets = new Anchor_Translate_Snippets();
+			$snippets->note( '<p>Hello</p>' );
+			return count( $snippets->find( $script, [ [ 0, strlen( $script ) ] ] ) );
+		};
+		$array = '[ { "id": 1, "js": "x=[{\\"", "trigger": {"a":[]}, "html" : "<p>Hello</p>" } ]';
+		foreach ( [ "<script>\n/* <![CDATA[ */\nvar UP_SNIPPETS = $array;\n/* ]]> */", "<script>var UP_SNIPPETS=$array", "<script>window.UP_SNIPPETS = $array", "<script>a();var MM_SNIPPETS = $array" ] as $script ) {
+			$this->assertSame( 1, $found( $script . '</script>' ), $script );
+		}
+	}
+
+	public function test_many_scripts_do_not_multiply_the_work() {
+		$snippets = new Anchor_Translate_Snippets();
+		$snippets->note( '<p>Hello</p>' );
+		$page    = '';
+		$scripts = [];
+		for ( $i = 0; $i < 800; $i++ ) {
+			$start     = strlen( $page );
+			$page     .= '<script>var a = [' . str_repeat( '{"html":"<p>x</p>"},', 60 ) . '];</script>';
+			$scripts[] = [ $start, strlen( $page ) ];
+		}
+		$start     = strlen( $page );
+		$page     .= '<script>var MM_SNIPPETS = [{"html":"<p>Hello</p>"}];</script>';
+		$scripts[] = [ $start, strlen( $page ) ];
+		$began     = microtime( true );
+		$this->assertCount( 1, $snippets->find( $page, $scripts ) );
+		$this->assertLessThan( 0.3, microtime( true ) - $began );
+	}
+
+	private function no_video_lookups(): void {
+		add_filter( 'pre_http_request', static function ( $response, $args, $url ) {
+			return false === strpos( $url, 'googleapis' ) && ! $response ? new WP_Error( 'offline' ) : $response;
+		}, 1, 3 );
 	}
 
 	public function test_the_memory_estimate_counts_the_snippets() {
@@ -273,14 +420,11 @@ class Test_Translate_Snippets extends Anchor_Translate_TestCase {
 	}
 
 	public function test_snippets_too_large_for_the_memory_left_stay_english_and_the_page_does_not() {
-		if ( -1 === wp_convert_hr_to_bytes( WP_MAX_MEMORY_LIMIT ) ) {
-			$this->markTestSkipped( 'No limit here.' );
-		}
 		$response = $this->visit( '/es/about/' );
 		$page     = '<html><body><p>Hi there</p><script>var MM_SNIPPETS = [{"html":"<p>Hello</p>"}];</script></body></html>';
 		apply_filters( 'anchor_tools_snippet_html', '<p>Hello</p>', 'mega_menu' );
 		apply_filters( 'anchor_tools_snippet_html', str_repeat( '<', 2000000 ), 'mega_menu' );
-		ini_set( 'memory_limit', WP_MAX_MEMORY_LIMIT ); // phpcs:ignore WordPress.PHP.IniSet
+		$this->assertNotFalse( ini_set( 'memory_limit', WP_MAX_MEMORY_LIMIT ), 'The limit is in force.' ); // phpcs:ignore WordPress.PHP.IniSet
 		$out = $response->decide( 200, 'text/html', $page )['html'];
 		$this->assertSame( str_replace( [ '<html>', 'Hi there' ], [ '<html lang="es">', 'HI THERE' ], $page ), $out );
 	}

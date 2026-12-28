@@ -77,6 +77,7 @@
     }
   }
 
+  // The classes around the popup's HTML are also listed in wrapper_classes() in the module's PHP.
   function buildModalShell(isVideo, popupStyle){
     popupStyle = popupStyle || 'modal';
     var modal = document.createElement('div');

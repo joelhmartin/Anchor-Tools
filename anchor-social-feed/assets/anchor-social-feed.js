@@ -62,7 +62,7 @@
         if(t){ e.preventDefault(); openModal(t.getAttribute('data-ssfs-video')); }
         var igv = e.target.closest('[data-ssfs-ig-video]');
         if(igv){ e.preventDefault(); openVideoModal(igv.getAttribute('data-ssfs-ig-video')); }
-        if(e.target.matches('#ssfs-close') || e.target.matches('#ssfs-modal')){ closeModal(); }
+        if(e.target.closest('#ssfs-close') || e.target.matches('#ssfs-modal')){ closeModal(); }
         var btn = e.target.closest('[data-ssfs-scroll]');
         if(btn){
             var dir = btn.getAttribute('data-ssfs-scroll');

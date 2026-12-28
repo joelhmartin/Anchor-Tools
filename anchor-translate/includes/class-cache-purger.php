@@ -13,6 +13,8 @@ class Anchor_Translate_Cache_Purger {
     private $language;
     /** @var array Translated URLs of posts changed in this request, as keys. */
     private $changed = [];
+    /** @var array Translated URLs of the listings those posts appear in, as keys. */
+    private $listings = [];
     /** @var array Translated URLs Kinsta was given while it purged the English ones, as keys. */
     private $given = [];
 
@@ -42,13 +44,40 @@ class Anchor_Translate_Cache_Purger {
         if ( ! $post || ! is_post_publicly_viewable( $post ) ) {
             return;
         }
-        $url = (string) get_permalink( $post );
+        $this->changed  += $this->in_each_language( [ (string) get_permalink( $post ) ] );
+        $this->listings += $this->in_each_language( self::listings( $post ) );
+    }
+
+    /** @return array Translated URLs as keys. */
+    private function in_each_language( array $urls ): array {
+        $out = [];
         foreach ( $this->language->get_non_default_codes() as $code ) {
-            $translated = $this->translated( $url, $code );
-            if ( null !== $translated ) {
-                $this->changed[ $translated ] = true;
+            foreach ( $urls as $url ) {
+                $translated = $this->translated( $url, $code );
+                if ( null !== $translated ) {
+                    $out[ $translated ] = true;
+                }
             }
         }
+        return $out;
+    }
+
+    /** @return string[] English addresses of the pages that list this post. */
+    private static function listings( WP_Post $post ): array {
+        $urls = [ home_url( '/' ), get_post_type_archive_link( $post->post_type ) ]; // For posts: the posts page.
+        if ( post_type_supports( $post->post_type, 'author' ) ) {
+            $urls[] = get_author_posts_url( (int) $post->post_author );
+        }
+        foreach ( array_filter( get_object_taxonomies( $post ), 'is_taxonomy_viewable' ) as $taxonomy ) {
+            $terms = get_the_terms( $post, $taxonomy );
+            foreach ( is_array( $terms ) ? $terms : [] as $term ) {
+                // A category shows what is in the ones below it too.
+                foreach ( array_merge( [ $term->term_id ], get_ancestors( $term->term_id, $taxonomy, 'taxonomy' ) ) as $id ) {
+                    $urls[] = get_term_link( $id, $taxonomy );
+                }
+            }
+        }
+        return array_filter( $urls, 'is_string' );
     }
 
     /**
@@ -72,10 +101,13 @@ class Anchor_Translate_Cache_Purger {
 
     /** Once per request, however many posts a bulk edit touched. */
     public function flush(): void {
-        $urls          = array_keys( $this->changed );
-        $left          = array_keys( array_diff_key( $this->changed, $this->given ) );
-        $this->changed = [];
-        $this->given   = [];
+        // Kinsta purges the listings on its own; the others purge only the English ones.
+        $urls = array_keys( $this->changed + $this->listings );
+        $left = array_keys( array_diff_key( $this->changed, $this->given ) );
+
+        $this->changed  = [];
+        $this->listings = [];
+        $this->given    = [];
         if ( ! $urls ) {
             return;
         }

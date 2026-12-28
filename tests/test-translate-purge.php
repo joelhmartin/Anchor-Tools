@@ -18,6 +18,7 @@ class Test_Translate_Purge extends Anchor_Translate_TestCase {
 	public function set_up() {
 		parent::set_up();
 		$this->set_permalink_structure( '/%postname%/' );
+		create_initial_taxonomies(); // Their addresses follow the structure only when registered after it.
 		$this->purger = new Anchor_Translate_Cache_Purger( new Anchor_Translate_Language( [ 'default_language' => 'en', 'languages' => "en:English\nes:Español\nfr:Français" ] ) );
 		$this->purger->hook();
 		$GLOBALS['anchor_translate_purged'] = [];
@@ -28,7 +29,14 @@ class Test_Translate_Purge extends Anchor_Translate_TestCase {
 		parent::tear_down();
 	}
 
+	/** Everything but the listings a post appears in, which have a test of their own. */
 	private function purged(): array {
+		return array_values( array_filter( $this->all_purged(), static function ( $url ) {
+			return ! preg_match( '#^http://example\.org/(?:es|fr)/(?:$|category/|tag/|author/|blog/|things/$)#', $url );
+		} ) );
+	}
+
+	private function all_purged(): array {
 		$this->purger->flush();
 		$urls = array_merge( [], ...$GLOBALS['anchor_translate_purged'] );
 		$GLOBALS['anchor_translate_purged'] = [];
@@ -56,6 +64,42 @@ class Test_Translate_Purge extends Anchor_Translate_TestCase {
 		$this->purged();
 		wp_delete_post( $id, true );
 		$this->assertSame( self::both( 'events' ), $this->purged() );
+	}
+
+	/** WP Rocket and the like purge the English listings, and do not know the translated ones. */
+	public function test_the_listings_a_post_appears_in_are_purged_in_each_language() {
+		$front  = self::factory()->post->create( [ 'post_type' => 'page', 'post_name' => 'welcome' ] );
+		$blog   = self::factory()->post->create( [ 'post_type' => 'page', 'post_name' => 'blog' ] );
+		update_option( 'show_on_front', 'page' );
+		update_option( 'page_on_front', $front );
+		update_option( 'page_for_posts', $blog );
+		$parent = self::factory()->category->create( [ 'slug' => 'news' ] );
+		$child  = self::factory()->category->create( [ 'slug' => 'local', 'parent' => $parent ] );
+		self::factory()->tag->create( [ 'slug' => 'lasers', 'name' => 'lasers' ] );
+		$author = self::factory()->user->create( [ 'user_nicename' => 'jo' ] );
+		$post   = [ 'post_name' => 'opening', 'post_category' => [ $child ], 'tags_input' => [ 'lasers' ], 'post_author' => $author ];
+		$this->all_purged();
+
+		$expected = [];
+		foreach ( [ 'es', 'fr' ] as $code ) {
+			foreach ( [ '', 'author/jo/', 'blog/', 'category/news/', 'category/news/local/', 'opening/', 'tag/lasers/' ] as $path ) {
+				$expected[] = "http://example.org/$code/$path";
+			}
+		}
+		$id = self::factory()->post->create( $post );
+		$this->assertSame( $expected, $this->all_purged(), 'Published' );
+		wp_update_post( [ 'ID' => $id, 'post_title' => 'Edited' ] );
+		$this->assertSame( $expected, $this->all_purged(), 'Edited' );
+		wp_trash_post( $id );
+		$this->assertSame( $expected, $this->all_purged(), 'Trashed' );
+
+		register_post_type( 'at_thing', [ 'public' => true, 'has_archive' => true, 'rewrite' => [ 'slug' => 'things' ], 'supports' => [ 'title' ] ] );
+		$GLOBALS['wp_rewrite']->flush_rules();
+		self::factory()->post->create( [ 'post_type' => 'at_thing', 'post_name' => 'one' ] );
+		$urls = $this->all_purged();
+		unregister_post_type( 'at_thing' );
+		$this->assertContains( 'http://example.org/es/things/', $urls );
+		$this->assertNotContains( 'http://example.org/es/blog/', $urls, 'Posts only.' );
 	}
 
 	public function test_what_nobody_can_view_purges_nothing() {

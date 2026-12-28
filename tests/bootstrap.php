@@ -91,3 +91,4 @@ require __DIR__ . '/class-anchor-courses-testcase.php';
 require __DIR__ . '/class-anchor-announcements-testcase.php';
 require __DIR__ . '/class-anchor-shipping-testcase.php';
 require __DIR__ . '/class-anchor-library-testcase.php';
+require __DIR__ . '/class-anchor-translate-testcase.php';

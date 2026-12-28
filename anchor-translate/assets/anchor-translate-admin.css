@@ -1,0 +1,22 @@
+/* Anchor Translate settings tab. */
+.at-status {
+    max-width: 960px;
+    margin-bottom: 8px;
+}
+
+.at-status th {
+    width: 220px;
+    font-weight: 600;
+}
+
+.at-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin: 12px 0 20px;
+}
+
+.at-result .at-action {
+    margin-bottom: 8px;
+}

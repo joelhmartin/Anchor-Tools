@@ -12,6 +12,13 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 class Anchor_Compliance_Banner {
 
+	/**
+	 * Cache-Control of a consent-variant page. The s-maxage changes nothing for
+	 * caches; it makes the value recognisable as this banner's, and not one the
+	 * page itself sent.
+	 */
+	const NO_STORE = 'no-store, no-cache, must-revalidate, max-age=0, s-maxage=0';
+
 	/** @var Anchor_Compliance_Consent_State */
 	private $state;
 
@@ -454,12 +461,22 @@ class Anchor_Compliance_Banner {
 			return;
 		}
 
-		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+		/**
+		 * This is about the visitor's consent choice only; the page may be
+		 * perfectly public. A listener that has to tell the two apart (Anchor
+		 * Translate) returns true and then MUST define DONOTCACHEPAGE itself
+		 * before any output buffer is closed.
+		 *
+		 * @param bool   $defer  Default false.
+		 * @param string $header The Cache-Control value sent here.
+		 */
+		$deferred = apply_filters( 'anchor_compliance_defer_donotcachepage', false, self::NO_STORE );
+		if ( ! $deferred && ! defined( 'DONOTCACHEPAGE' ) ) {
 			define( 'DONOTCACHEPAGE', true );
 		}
 
 		if ( ! headers_sent() ) {
-			header( 'Cache-Control: no-store, no-cache, must-revalidate, max-age=0' );
+			header( 'Cache-Control: ' . self::NO_STORE );
 		}
 	}
 

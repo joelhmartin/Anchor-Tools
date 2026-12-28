@@ -10,6 +10,8 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 
 class Anchor_Translate_Shortcode {
 
+    const TAGS = [ 'anchor_translate_switcher', 'site_language_switcher' ];
+
     private $language;
 
     /** Language code → country code for flag images. */
@@ -31,8 +33,9 @@ class Anchor_Translate_Shortcode {
     }
 
     public function init() {
-        add_shortcode( 'anchor_translate_switcher', [ $this, 'render' ] );
-        add_shortcode( 'site_language_switcher', [ $this, 'render' ] );
+        foreach ( self::TAGS as $tag ) {
+            add_shortcode( $tag, [ $this, 'render' ] );
+        }
     }
 
     public function render( $atts = [] ) {

@@ -24,6 +24,12 @@ Usage:
 
 == Changelog ==
 
+= 3.55.0 =
+* Translate: rebuilt. Each language has its own addresses (/es/about/) that search engines can index, and translations follow the English page, so only the English page is ever edited. Only new or changed text is sent to Google.
+* Translate: spending limits (20,000 characters a day after a one-time 300,000), with usage, cost and problems shown on the settings screen.
+* Translate: carts, logged-in pages and other private pages are never sent to Google. If anything goes wrong the visitor gets the English page.
+* Nothing changes on sites where Translate is off.
+
 = 3.54.5 =
 * Fix: the store finder and location maps start when Google Maps is held back by the consent banner (they stayed empty since 3.54.0).
 * Fix: the X on popups, gallery lightboxes and social feed videos closes them when the click lands on the icon.

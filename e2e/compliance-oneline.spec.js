@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { bannerAtRest } = require('./helpers/consent');
 
 /**
  * Anchor Compliance — the one-line tab banner (3.54.3, owner reference
@@ -28,6 +29,7 @@ async function consent(context) {
 
 /** Banner, text (line boxes, not the padded element), visible buttons and the X. */
 async function geometry(page) {
+  await bannerAtRest(page);
   return page.evaluate(() => {
     const box = (r) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height });
     const banner = document.getElementById('anchor-cmp-banner');

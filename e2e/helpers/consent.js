@@ -41,6 +41,22 @@ async function acceptConsentBanner(page) {
 }
 
 /**
+ * Wait until the banner shows and has stopped moving. Call this before measuring anything in it.
+ *
+ * It enters over 0.34 s, risen by 12px and scaled from .98, and Playwright calls it visible from the first frame:
+ * measured then, its 44px close button is 43px, and two buttons read one after the other differ in y.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {string} part The part of the consent interface that is to show.
+ */
+async function bannerAtRest(page, part = '#anchor-cmp-banner') {
+  await expect(page.locator(part)).toBeVisible();
+  await page.waitForFunction(() => document.getElementById('anchor-cmp')
+    .getAnimations({ subtree: true })
+    .every((a) => a.playState === 'finished'));
+}
+
+/**
  * Timezone that pins the consent posture to STRICT.
  *
  * Posture otherwise follows the runner's timezone: a US-local run gets the
@@ -51,4 +67,4 @@ async function acceptConsentBanner(page) {
  */
 const STRICT_POSTURE_TIMEZONE = 'Europe/Berlin';
 
-module.exports = { acceptConsentBanner, STRICT_POSTURE_TIMEZONE };
+module.exports = { acceptConsentBanner, bannerAtRest, STRICT_POSTURE_TIMEZONE };

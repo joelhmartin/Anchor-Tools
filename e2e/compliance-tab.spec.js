@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
 const { test, expect } = require('@playwright/test');
+const { bannerAtRest } = require('./helpers/consent');
 
 /**
  * Anchor Compliance — the `tab` layout (3.54.1 default) and the placement
@@ -92,7 +93,7 @@ async function layout(page, ours) {
 
 /** Wait until placement has settled (it re-runs at 1 s and 3 s). */
 async function settled(page, sel) {
-  await expect(page.locator(sel)).toBeVisible();
+  await bannerAtRest(page, sel);
   await expect.poll(async () => (await layout(page, sel)).overlaps, { timeout: 6000 }).toBe(false);
   return layout(page, sel);
 }
@@ -184,6 +185,7 @@ test.describe('tab layout, US visitor (opt-out notice)', () => {
     expect(await page.evaluate(() => window.__pageClicks)).toBe(1);
 
     // And a click right beside the strip hits the page, not our root.
+    await bannerAtRest(page);
     const strip = await page.locator('#anchor-cmp-banner').boundingBox();
     const hitId = await page.evaluate(([x, y]) => {
       const el = document.elementFromPoint(x, y);
@@ -228,6 +230,7 @@ test.describe('tab layout, EU visitor (strict)', () => {
     await page.goto(seed.compliance_page_url);
     await expect(page.locator('#anchor-cmp')).toHaveClass(/anchor-cmp--gate/);
 
+    await bannerAtRest(page);
     const reject = await page.locator('#anchor-cmp-banner [data-anchor-action="reject-all"]').boundingBox();
     const accept = await page.locator('#anchor-cmp-banner [data-anchor-action="accept-all"]').boundingBox();
     expect(Math.abs(reject.height - accept.height)).toBeLessThanOrEqual(1);

@@ -726,8 +726,109 @@ class Test_Translate_Buyer extends Anchor_Translate_TestCase {
 		$this->assertLessThan( 2, microtime( true ) - $started );
 		$this->assertSame( 2, $connect );
 		$this->assertSame( 'transport', Anchor_Translate_Breaker::state()['reason'] );
-		$this->assertFalse( has_action( 'requests-requests.before_request', [ 'Anchor_Translate_Phrase_Buyer', 'limit_connecting' ] ), 'Other requests keep their own.' );
+		wp_remote_get( $this->closed_port() );
+		$this->assertNotEquals( 2, $connect, 'Other requests keep their own.' );
 		fclose( $silent );
+	}
+
+	/** Send what is meant for Google to $to instead, through WordPress's real HTTP code. */
+	private function send_to( string $to ): void {
+		remove_all_filters( 'pre_http_request' );
+		$this->set_key( 'test-key' );
+		$this->seconds( 1 );
+		add_action( 'requests-requests.before_request', static function ( &$url ) use ( $to ) {
+			$url = $to;
+		}, 20 );
+	}
+
+	/** An address of this machine that nobody listens on. */
+	private function closed_port(): string {
+		$server  = stream_socket_server( 'tcp://127.0.0.1:0' );
+		$address = stream_socket_get_name( $server, false );
+		fclose( $server );
+		return 'http://' . $address . '/';
+	}
+
+	public function transports(): array {
+		return [ 'cURL' => [ false ], 'without cURL' => [ true ] ];
+	}
+
+	private function without_curl( bool $without ): void {
+		if ( $without ) {
+			add_action( 'requests-requests.before_request', static function ( &$url, &$headers, &$data, &$type, &$options ) {
+				$options['transport'] = 'WpOrg\Requests\Transport\Fsockopen';
+			}, 20, 5 );
+		}
+	}
+
+	/** @dataProvider transports */
+	public function test_a_request_that_never_reached_google_is_not_counted( bool $without_curl ) {
+		foreach ( [ 'refused' => $this->closed_port(), 'no such host' => 'http://translate.invalid/' ] as $what => $to ) {
+			delete_option( Anchor_Translate_Breaker::OPTION );
+			$this->send_to( $to );
+			$this->without_curl( $without_curl );
+			$this->assertTrue( $this->buy( [ 'Hello' ] )['blocked'], $what );
+			$this->assertSame( 'transport', Anchor_Translate_Breaker::state()['reason'], $what );
+			$this->assertSame( 0, $this->spent(), $what );
+		}
+	}
+
+	public function test_a_long_outage_does_not_use_up_the_day_or_the_pool() {
+		$this->cap( 12 );
+		Anchor_Translate_Spend_Ledger::grant_warm_allowance();
+		$pool = Anchor_Translate_Spend_Ledger::warm_remaining();
+		$this->send_to( $this->closed_port() );
+		for ( $i = 0; $i < 5; $i++ ) {
+			delete_option( Anchor_Translate_Breaker::OPTION );
+			$this->buy( [ 'Hello you' ] );
+			delete_option( Anchor_Translate_Breaker::OPTION );
+			$this->buy( [ 'Longer than a whole day' ] );
+		}
+		$this->assertSame( 0, $this->spent() );
+		$this->assertSame( $pool, Anchor_Translate_Spend_Ledger::warm_remaining() );
+		$this->assertSame( 0, Anchor_Translate_Spend_Ledger::pool_spent_today() );
+	}
+
+	/** @dataProvider transports */
+	public function test_a_request_that_was_sent_and_not_answered_stays_counted( bool $without_curl ) {
+		$silent = stream_socket_server( 'tcp://127.0.0.1:0' );
+		$this->send_to( 'http://' . stream_socket_get_name( $silent, false ) . '/' );
+		$this->without_curl( $without_curl );
+		$this->assertTrue( $this->buy( [ 'Hello' ] )['blocked'] );
+		$this->assertSame( 5, $this->spent() );
+		fclose( $silent );
+	}
+
+	public function test_a_connection_that_times_out_is_not_counted() {
+		// Nobody takes connections from a full queue, so the next one waits until it gives up.
+		$server = stream_socket_server( 'tcp://127.0.0.1:0', $errno, $error, STREAM_SERVER_BIND | STREAM_SERVER_LISTEN, stream_context_create( [ 'socket' => [ 'backlog' => 1 ] ] ) );
+		$queue  = [];
+		for ( $i = 0; $i < 300; $i++ ) {
+			$queued = @stream_socket_client( 'tcp://' . stream_socket_get_name( $server, false ), $errno, $error, 0.2 );
+			if ( ! $queued ) {
+				break;
+			}
+			$queue[] = $queued;
+		}
+		if ( $queued ) {
+			$this->markTestSkipped( 'This system keeps taking connections.' );
+		}
+		$this->send_to( 'http://' . stream_socket_get_name( $server, false ) . '/' );
+		$result = $this->buy( [ 'Hello' ] );
+		array_map( 'fclose', $queue );
+		fclose( $server );
+		$this->assertTrue( $result['blocked'] );
+		$this->assertSame( 0, $this->spent() );
+	}
+
+	public function test_an_error_nobody_can_vouch_for_stays_counted() {
+		// Another plugin may have sent the request its own way, whatever its message says.
+		$this->set_key( 'test-key' );
+		add_filter( 'pre_http_request', static function () {
+			return new WP_Error( 'http_request_failed', 'cURL error 7: Failed to connect' );
+		} );
+		$this->buy( [ 'Hello' ] );
+		$this->assertSame( 5, $this->spent() );
 	}
 
 	public function test_a_link_inside_a_link_completes_and_is_then_free() {

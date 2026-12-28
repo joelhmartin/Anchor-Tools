@@ -25,9 +25,8 @@ class Anchor_Translate_Phrase_Buyer {
 
     /** Seconds one page view may spend buying, all requests together. */
     const PAGE_SECONDS = 8;
-    /** Seconds for one request at most, and for connecting. */
+    /** Seconds for one request at most. */
     const REQUEST_SECONDS = 6;
-    const CONNECT_SECONDS = 2;
     /** No further request is started with less than this left: Google would be billing for an answer nobody reads. */
     const LAST_START = 2;
 
@@ -399,7 +398,7 @@ class Anchor_Translate_Phrase_Buyer {
     }
 
     /**
-     * Reserve, send, and refund when Google did not bill (a 4xx).
+     * Reserve, send, and refund when Google did not bill: a 4xx, or no connection to it.
      *
      * @return string[]|WP_Error Translations in the order of $texts.
      */
@@ -414,21 +413,19 @@ class Anchor_Translate_Phrase_Buyer {
         }
 
         $started = microtime( true );
-        add_action( 'requests-requests.before_request', [ __CLASS__, 'limit_connecting' ], 10, 5 );
-        $response = wp_remote_post( self::ENDPOINT, [
+        [ $response, $unsent ] = Anchor_Translate_Connection::post( self::ENDPOINT, [
             'timeout'     => min( (float) self::REQUEST_SECONDS, max( 1.0, $this->time_left() ) ),
             'redirection' => 0,
             // In a header, not the URL, so it cannot show up in an error message or an access log.
             'headers'     => [ 'Content-Type' => 'application/json', 'X-Goog-Api-Key' => $key ],
             'body'        => $this->body( $texts, $target ),
         ] );
-        remove_action( 'requests-requests.before_request', [ __CLASS__, 'limit_connecting' ] );
         $this->longest = max( $this->longest, microtime( true ) - $started );
         $status = is_wp_error( $response ) ? 0 : (int) wp_remote_retrieve_response_code( $response );
         self::log( 'translate:request', [ 'strings' => count( $texts ), 'characters' => $chars, 'status' => $status ] );
 
         // Anything else that went wrong, a request given up on included, may have been billed: it stays counted.
-        if ( $status >= 400 && $status < 500 ) {
+        if ( $unsent || ( $status >= 400 && $status < 500 ) ) {
             Anchor_Translate_Spend_Ledger::refund( $chars, $bucket );
         }
         if ( is_wp_error( $response ) ) {
@@ -451,11 +448,6 @@ class Anchor_Translate_Phrase_Buyer {
         return count( $out ) === count( $texts ) && count( $rows ) === count( $texts )
             ? $out
             : self::failure( 'bad_response', '', $key );
-    }
-
-    /** WordPress has no setting for this; without it a connection may take 10 seconds to fail. */
-    public static function limit_connecting( &$url, &$headers, &$data, &$type, &$options ): void {
-        $options['connect_timeout'] = self::CONNECT_SECONDS;
     }
 
     /**

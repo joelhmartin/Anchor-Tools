@@ -197,6 +197,11 @@ class Anchor_Translate_Response {
         $out = $english && ( $page['blocked'] || $cache_only )
             ? $seo->disown( $page['html'], $html )
             : $seo->localize_head( $page['html'], $this->language->get_current() );
+        if ( ! $this->public_page->may_be_bought( $this->headers() ) ) {
+            // It may have turned private after its head was printed. (A visitor's own cookies do not count: the
+            // page is still public.)
+            $out = Anchor_Translate_Seo::without_block( $out );
+        }
         return [
             'action'   => $action,
             'html'     => Anchor_Translate_Missing_Notice::fill( $out, $page['missing'] ),

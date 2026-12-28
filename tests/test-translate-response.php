@@ -337,6 +337,22 @@ class Test_Translate_Response extends Anchor_Translate_TestCase {
 		$this->assertStringContainsString( '<p>New one</p><p>OLD TWO</p>', $nearly['html'] );
 	}
 
+	public function test_a_page_that_turns_out_private_offers_no_translations_even_when_all_is_stored() {
+		$url   = $this->a_page();
+		$block = Anchor_Translate_Seo::OPEN . '<link rel="alternate" hreflang="es" href="http://example.org/es/about-us/" />' . "\n" . Anchor_Translate_Seo::CLOSE;
+		$html  = str_replace( '<body>', "<head>$block</head><body>", self::html( '<p>Hello there</p>' ) );
+		$this->assertStringContainsString( 'hreflang', $this->visit( $url )->decide( 200, 'text/html', $html )['html'] );
+
+		$private = $this->visit( $url, [ 'Cache-Control: private' ] )->decide( 200, 'text/html', $html );
+		$this->assertStringContainsString( '<p>HELLO THERE</p>', $private['html'] );
+		$this->assertStringNotContainsString( 'hreflang', $private['html'] );
+
+		$_COOKIE = [ 'woocommerce_items_in_cart' => '1' ];
+		$theirs  = $this->visit( $url )->decide( 200, 'text/html', $html );
+		$this->assertStringContainsString( '<p>HELLO THERE</p>', $theirs['html'] );
+		$this->assertStringContainsString( 'hreflang', $theirs['html'], 'The page is public; only this visitor is not.' );
+	}
+
 	public function test_a_page_with_an_unbought_body_is_not_the_translated_page_however_long_its_menu() {
 		$url  = $this->a_page();
 		$menu = '';

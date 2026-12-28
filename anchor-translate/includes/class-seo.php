@@ -49,6 +49,14 @@ class Anchor_Translate_Seo {
         $this->public_page = new Anchor_Translate_Public_Page();
         $this->signals->hook();
         add_action( 'wp_head', [ $this, 'print_hreflang' ], PHP_INT_MAX ); // After SEO plugins computed theirs.
+        add_action( 'wp_head', [ $this, 'page_was_judged' ], PHP_INT_MAX, 0 );
+    }
+
+    /** On an English page nothing more depends on who asked for no caching. Under /es/ the whole page is judged at its end. */
+    public function page_was_judged(): void {
+        if ( $this->language->is_default() ) {
+            Anchor_Translate_Public_Page::define_deferred();
+        }
     }
 
     /**

@@ -247,11 +247,23 @@ class Test_Translate_Seo extends Anchor_Translate_TestCase {
 		$this->assertSame( [], self::hreflang( $this->head( '/about/', [ 'options' => [ 'languages' => "en:English\nmx:Español" ] ] ) ) );
 	}
 
+	public function test_the_consent_banner_does_not_cost_a_page_its_hreflang() {
+		$this->page();
+		$banner = static function () {
+			apply_filters( 'anchor_compliance_defer_donotcachepage', false, Anchor_Compliance_Banner::NO_STORE );
+		};
+		$sent = [ 'Cache-Control: ' . Anchor_Compliance_Banner::NO_STORE ];
+		$this->assertSame( self::set( '/about/' ), self::hreflang( $this->head( '/about/', [ 'before' => $banner, 'headers' => $sent ] ) ) );
+		$sent[] = 'Cache-Control: no-store, max-age=0';
+		$this->assertSame( [], self::hreflang( $this->head( '/about/', [ 'before' => $banner, 'headers' => $sent ] ) ), "The page's own." );
+	}
+
 	/** A page that is never bought is never advertised, whoever looks at it. */
 	public function test_pages_that_cannot_be_bought_get_none() {
 		$this->page();
 		$private = [
 			'headers' => [ 'headers' => [ 'Cache-Control: private, max-age=0' ] ],
+			'no-store' => [ 'headers' => [ 'Cache-Control: no-store, max-age=0' ] ],
 			'nocache' => [ 'before' => 'wp_get_nocache_headers' ],
 			'filter'  => [ 'before' => static function () {
 				add_filter( 'anchor_translate_is_personal', '__return_true' );

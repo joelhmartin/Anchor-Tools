@@ -37,9 +37,26 @@ if ( 0 !== strpos( $_SERVER['REQUEST_URI'], '/es/' ) ) {
 	return;
 }
 
-tests_add_filter( 'pre_option_anchor_schema_settings', static function () {
-	return [ 'modules' => [ 'translate' => true ], 'google_api_key' => 'test-key' ];
+$at_consent = 0 === strpos( $_SERVER['REQUEST_URI'], '/es/consent' );
+tests_add_filter( 'pre_option_anchor_schema_settings', static function () use ( $at_consent ) {
+	return [ 'modules' => [ 'translate' => true, 'compliance' => $at_consent ], 'google_api_key' => 'test-key' ];
 } );
+tests_add_filter( 'pre_option_anchor_compliance_options', static function () {
+	return [ '_rev' => 99, 'general' => [ 'enabled' => true ], 'advanced' => [ 'cache_friendly' => false ] ]; // So that a first visit is no-store.
+} );
+if ( 0 === strpos( $_SERVER['REQUEST_URI'], '/es/session' ) ) {
+	tests_add_filter( 'init', 'session_start', 10, 0 ); // As some themes do on every page.
+}
+if ( $at_consent ) {
+	ob_start( static function ( $html ) { // A page cache around everything, which looks at the constant.
+		return $html . ( defined( 'DONOTCACHEPAGE' ) && DONOTCACHEPAGE ? '<!-- not cached -->' : '<!-- cached -->' );
+	} );
+}
+if ( '/es/consent-early-header/' === $_SERVER['REQUEST_URI'] ) {
+	tests_add_filter( 'init', static function () {
+		header( 'Cache-Control: private, max-age=0' ); // The banner replaces it later.
+	} );
+}
 tests_add_filter( 'pre_option_anchor_translate_options', static function () {
 	return [ 'enabled' => true, 'default_language' => 'en', 'languages' => "en:English\nes:Español" ];
 } );
@@ -83,6 +100,15 @@ tests_add_filter( 'template_redirect', static function () use ( $at_page ) {
 	}
 	if ( '/enormous-missing/' === $_SERVER['REQUEST_URI'] ) {
 		http_response_code( 404 );
+	}
+	if ( '/session-own-header/' === $_SERVER['REQUEST_URI'] ) {
+		header( 'Cache-Control: no-store, no-cache, must-revalidate' ); // The very value PHP sends.
+	}
+	if ( '/consent-own-header/' === $_SERVER['REQUEST_URI'] ) {
+		header( 'Cache-Control: no-store' );
+	}
+	if ( '/consent-own-constant/' === $_SERVER['REQUEST_URI'] ) {
+		define( 'DONOTCACHEPAGE', true );
 	}
 	echo $at_page( $_SERVER['REQUEST_URI'] );
 	exit;

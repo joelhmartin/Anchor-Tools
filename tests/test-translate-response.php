@@ -125,7 +125,42 @@ class Test_Translate_Response extends Anchor_Translate_TestCase {
 		$url = $this->a_page();
 		$this->assertTrue( $this->visit( $url, [ 'Cache-Control: no-store, private, max-age=0' ] )->cache_only() );
 		$this->assertTrue( $this->visit( $url, [ 'Set-Cookie: comment_author_1=Jane; path=/' ] )->cache_only() );
-		$this->assertFalse( $this->visit( $url, [ 'Cache-Control: no-store, no-cache, max-age=0', 'Set-Cookie: _ga=1' ] )->cache_only(), 'What the consent banner sends.' );
+		foreach ( [ 'no-store', 'no-store, max-age=0', 'max-age=0, NO-STORE', 'no-store, no-cache, must-revalidate, max-age=0' ] as $value ) {
+			$this->assertTrue( $this->visit( $url, [ 'Set-Cookie: _ga=1', 'Cache-Control: ' . $value ] )->cache_only(), $value );
+		}
+		foreach ( [ 'no-cache, must-revalidate, max-age=0', 'public, max-age=60' ] as $value ) {
+			$this->assertFalse( $this->visit( $url, [ 'Cache-Control: ' . $value, 'Set-Cookie: _ga=1' ] )->cache_only(), $value );
+		}
+	}
+
+	public function test_the_consent_banner_says_nothing_about_the_visitor() {
+		$url    = $this->a_page();
+		$sent   = 'Cache-Control: ' . Anchor_Compliance_Banner::NO_STORE;
+		$banner = static function (): bool {
+			return apply_filters( 'anchor_compliance_defer_donotcachepage', false, Anchor_Compliance_Banner::NO_STORE );
+		};
+		$this->assertFalse( $banner(), 'Without this module the banner defines the constant itself.' );
+		$response = $this->visit( $url, [ $sent ] );
+		$this->assertTrue( $banner() );
+		$this->assertFalse( $response->cache_only() );
+		$response = $this->visit( $url, [ $sent, 'Cache-Control: no-store' ] );
+		$banner();
+		$this->assertTrue( $response->cache_only(), "The page's own header still counts." );
+	}
+
+	public function test_what_php_sends_when_a_session_starts_says_nothing_about_the_visitor() {
+		$url     = $this->a_page();
+		$expires = 'Expires: Thu, 19 Nov 1981 08:52:00 GMT';
+		$default = 'Cache-Control: no-store, no-cache, must-revalidate';
+		$cookie  = 'Set-Cookie: ' . session_name() . '=abc; path=/';
+		foreach ( [ [ $cookie, $expires, $default, 'Pragma: no-cache' ], [ $expires, 'Cache-Control: private, max-age=10800' ], [ $cookie, 'Cache-Control: private, max-age=10800' ] ] as $headers ) {
+			$this->assertFalse( $this->visit( $url, $headers )->cache_only(), implode( "\n", $headers ) );
+		}
+		foreach ( [ [ $expires, 'Pragma: no-cache', $default ], [ $default ], [ $expires, 'Cache-Control: no-store' ] ] as $headers ) {
+			$this->assertTrue( $this->visit( $url, $headers )->cache_only(), "The page's own: " . implode( "\n", $headers ) );
+		}
+		$_COOKIE = [ session_name() => 'abc' ];
+		$this->assertTrue( $this->visit( $url, [ $expires, $default ] )->cache_only(), 'A visitor who came with a session.' );
 	}
 
 	public function test_a_visitor_with_something_in_their_session_never_buys() {
@@ -226,6 +261,8 @@ class Test_Translate_Response extends Anchor_Translate_TestCase {
 		$response = $this->visit( $url );
 		Anchor_Translate_Response::prevent_caching();
 		$this->assertFalse( $response->cache_only(), 'Our own call says nothing about the visitor.' );
+		$ours = 'Cache-Control: ' . Anchor_Translate_Public_Page::quietly( 'wp_get_nocache_headers' )['Cache-Control'];
+		$this->assertFalse( $this->visit( $url, [ $ours ] )->cache_only(), 'Nor does the header it sent.' );
 	}
 
 	public function test_what_the_visitor_sent_counts_even_if_a_plugin_hides_it_later() {

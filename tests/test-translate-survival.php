@@ -1,6 +1,7 @@
 <?php
 /**
- * Translate: a visitor gets a page even when PHP runs out of memory or time while translating it.
+ * Translate, from outside the process: a visitor gets a page even when PHP runs out of memory or time while
+ * translating it, and headers say what they should, which cannot be seen on the command line.
  *
  * @package Anchor\Translate\Tests
  */
@@ -45,8 +46,8 @@ class Test_Translate_Survival extends Anchor_Translate_TestCase {
 	}
 
 	/** @return array [ status, headers in lower case, body ] */
-	private function get( string $path, string $method = 'GET' ): array {
-		$context = stream_context_create( [ 'http' => [ 'method' => $method, 'ignore_errors' => true, 'follow_location' => 0, 'timeout' => 30, 'content' => 'POST' === $method ? 'a=b' : '' ] ] );
+	private function get( string $path, string $method = 'GET', string $cookie = '' ): array {
+		$context = stream_context_create( [ 'http' => [ 'method' => $method, 'ignore_errors' => true, 'follow_location' => 0, 'timeout' => 30, 'content' => 'POST' === $method ? 'a=b' : '', 'header' => '' === $cookie ? [] : [ 'Cookie: ' . $cookie ] ] ] );
 		$body    = file_get_contents( 'http://127.0.0.1:' . self::$port . $path, false, $context );
 		return [ (int) explode( ' ', $http_response_header[0] )[1], strtolower( implode( "\n", $http_response_header ) ), $body ];
 	}
@@ -124,5 +125,32 @@ class Test_Translate_Survival extends Anchor_Translate_TestCase {
 		$this->assertSame( 1, substr_count( $body, '</html>' ) );
 		// Closed by PHP after shutdown, where nothing can be bought: with nothing stored it is the English page.
 		$this->assertStringContainsString( '<html lang="en"', $body );
+	}
+
+	private function assert_bought( string $path ): string {
+		[ $status, $headers, $body ] = $this->get( "/es$path" );
+		$this->assertSame( 200, $status, $path );
+		$this->assertStringContainsString( "Párrafo <b>number</b> 0 of $path", $body );
+		$this->assertStringContainsString( 'no-store', $headers, 'The signal was there.' );
+		return $body;
+	}
+
+	private function assert_not_bought( string $path, string $cookie = '' ): void {
+		$body = $this->get( "/es$path", 'GET', $cookie )[2];
+		$this->assertStringNotContainsString( 'Párrafo', $body, $path );
+		$this->assertStringContainsString( "Paragraph <b>number</b> 0 of $path", $body );
+	}
+
+	public function test_a_theme_that_starts_a_session_on_every_page_is_translated() {
+		$this->assert_not_bought( '/session-back/', 'PHPSESSID=' . str_repeat( 'a', 32 ) );
+		$this->assert_not_bought( '/session-own-header/' );
+		$this->assert_bought( '/session/' );
+	}
+
+	public function test_the_consent_banner_does_not_stop_a_page_from_being_translated_or_page_caches_from_seeing_it() {
+		$this->assertStringEndsWith( '<!-- not cached -->', $this->assert_bought( '/consent/' ) );
+		foreach ( [ 'own-header', 'own-constant', 'early-header' ] as $page ) {
+			$this->assert_not_bought( "/consent-$page/" );
+		}
 	}
 }

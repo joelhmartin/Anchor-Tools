@@ -88,6 +88,7 @@ class Anchor_Translate_Response {
     public function buffer_closed( string $html, int $phase ): string {
         if ( $phase & PHP_OUTPUT_HANDLER_FINAL ) {
             $this->open = false;
+            Anchor_Translate_Public_Page::define_deferred(); // A page cache around us looks now.
         }
         if ( $this->taking ) {
             return $html;
@@ -102,6 +103,7 @@ class Anchor_Translate_Response {
         if ( $this->passing || ! ( $phase & PHP_OUTPUT_HANDLER_FINAL ) ) {
             // A long download, or a page far too large to translate. Keep nothing in memory.
             if ( ! $this->passing ) {
+                Anchor_Translate_Public_Page::define_deferred();
                 $html = $this->first_of_too_much( $html );
             }
             $this->passing = true;
@@ -301,9 +303,6 @@ class Anchor_Translate_Response {
 
     /** For the host's cache, the browser and page-cache plugins, which look at the constant. */
     public static function prevent_caching(): void {
-        Anchor_Translate_Public_Page::quietly( 'nocache_headers' );
-        if ( ! defined( 'DONOTCACHEPAGE' ) ) {
-            define( 'DONOTCACHEPAGE', true );
-        }
+        Anchor_Translate_Public_Page::send_own_no_cache();
     }
 }

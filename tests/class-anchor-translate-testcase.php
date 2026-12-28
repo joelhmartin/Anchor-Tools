@@ -22,6 +22,18 @@ abstract class Anchor_Translate_TestCase extends WP_UnitTestCase {
 
 		require_once ANCHOR_TOOLS_PLUGIN_DIR . 'anchor-translate/anchor-translate.php';
 		Anchor_Translate_Module::load_includes();
+		$this->forget_caching_signals();
+	}
+
+	/** A constant stays for the whole test run: one defined by an earlier test says nothing about this one's page. */
+	private function forget_caching_signals(): void {
+		foreach ( [ 'own_constant' => defined( 'DONOTCACHEPAGE' ), 'own_header' => '', 'deferred' => false ] as $name => $value ) {
+			if ( property_exists( 'Anchor_Translate_Public_Page', $name ) ) {
+				$property = new ReflectionProperty( 'Anchor_Translate_Public_Page', $name );
+				$property->setAccessible( true );
+				$property->setValue( null, $value );
+			}
+		}
 	}
 
 	public function tear_down() {

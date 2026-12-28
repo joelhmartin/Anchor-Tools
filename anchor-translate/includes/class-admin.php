@@ -66,7 +66,7 @@ class Anchor_Translate_Admin {
         $this->field( 'at_exclusions', 'exclude_selectors', __( 'Exclude CSS Selectors', 'anchor-schema' ), 'field_textarea', [
             'placeholder' => ".my-brand-widget\n#untranslated-section",
             'rows'        => 4,
-            'description' => __( 'One class (.name) or ID (#name) per line. What is inside those elements is not translated.', 'anchor-schema' ),
+            'description' => __( 'One class (.name) or ID (#name) per line. What is inside those elements is not translated. Add anything whose text changes on every visit, such as a clock or a visitor counter: each new text is bought again.', 'anchor-schema' ),
         ] );
         $this->field( 'at_exclusions', 'preserve_phrases', __( 'Preserve Phrases', 'anchor-schema' ), 'field_textarea', [
             'placeholder' => "Acme Corp\nPowered by Widget™",

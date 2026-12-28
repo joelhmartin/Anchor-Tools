@@ -411,6 +411,12 @@ class Test_Translate_Admin extends Anchor_Translate_TestCase {
 		$this->assertFalse( get_option( 'anchor_translate_breaker_es' ) );
 	}
 
+	public function test_the_exclude_field_mentions_text_that_changes_on_every_visit() {
+		$this->admin()->register_settings();
+		$this->assertStringContainsString( 'changes on every visit', $this->screen() );
+		unregister_setting( 'anchor_translate_group', self::OPTION );
+	}
+
 	public function test_a_failed_test_while_paused_says_so() {
 		$this->google_answers( [ 400, 'API key not valid.' ] );
 		update_option( Anchor_Translate_Breaker::OPTION, [ 'until' => time() + 600, 'step' => 600, 'reason' => 'http_400' ], false );

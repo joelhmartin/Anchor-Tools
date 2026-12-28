@@ -331,7 +331,7 @@ class Anchor_Translate_Page_Translator {
             $char = $url[ $i ];
             if ( $char === ( $read[ $at ] ?? '' ) ) {
                 $at++;
-            } elseif ( false === strpos( '%/?#&=+', $char ) && 0 === strcasecmp( substr( $read, $at, 3 ), '%' . bin2hex( $char ) ) ) {
+            } elseif ( false === strpos( '%/?#&=+:', $char ) && 0 === strcasecmp( substr( $read, $at, 3 ), '%' . bin2hex( $char ) ) ) {
                 $at += 3;
             } else {
                 return false;

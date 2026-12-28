@@ -262,4 +262,13 @@ class Test_Translate_Segment extends Anchor_Translate_TestCase {
 		}
 		return $out;
 	}
+
+	public function test_only_real_addresses_are_kept_from_translation() {
+		foreach ( [ 'info@acme.com', 'First.Last+x@acme.co.uk', 'acme.com', 'Acme.com/Visit', 'www.acme.dental', '(info@acme.com)' ] as $address ) {
+			$this->assertFalse( $this->encode( $address, [] )->translatable(), $address );
+		}
+		foreach ( [ 'Email:info@acme.com', 'Contact.Us', 'Open.De' ] as $words ) {
+			$this->assertTrue( $this->encode( $words, [] )->translatable(), $words );
+		}
+	}
 }

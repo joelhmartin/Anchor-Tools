@@ -369,4 +369,11 @@ class Test_Translate_Page extends Anchor_Translate_TestCase {
 		$this->assertStringContainsString( '<a href="/es/item/2999/" title="OPEN ITEM">ITEM <b>NUMBER</b> 2999</a>', $result['html'] );
 		$this->assertLessThan( 2.0, $took ); // About 0.45s locally; the room is for slow CI runners.
 	}
+
+	public function test_a_colon_that_came_back_encoded_is_not_the_same_url() {
+		$same = new ReflectionMethod( Anchor_Translate_Page_Translator::class, 'only_encoded' );
+		$same->setAccessible( true );
+		$this->assertFalse( $same->invoke( null, '/es/a:b/', '/es/a%3Ab/' ) );
+		$this->assertTrue( $same->invoke( null, '/es/a b/', '/es/a%20b/' ) );
+	}
 }

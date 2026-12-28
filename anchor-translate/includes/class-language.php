@@ -232,7 +232,7 @@ class Anchor_Translate_Language {
         $lang = sanitize_text_field( (string) $lang );
         $link = trim( (string) $url, " \t\n\r\f" );
         if ( ! $this->is_enabled( $lang ) || '' === $link || false !== strpos( '#[$<', $link[0] )
-            || preg_match( '#^%(?![0-9a-f]{2})#i', $link )
+            || preg_match( '#^%(?:(?![0-9a-f]{2})|[a-z_]{3,}%)#i', $link )
             || false !== strpbrk( $link, "\\{}\t\n\r" )
             || ( preg_match( '#^[a-z][a-z0-9+.\-]*:#i', $link ) && ! preg_match( '#^https?://#i', $link ) ) ) {
             return $url;

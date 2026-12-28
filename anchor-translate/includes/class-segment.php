@@ -542,9 +542,9 @@ class Anchor_Translate_Segment {
         if ( false === strpos( $text, '.' ) ) {
             return false;
         }
-        $address = '~^(?:[^\s@]+@[^\s@]+\.[^\s@.]+'                     // name@host.tld
+        $address = '~^(?:[a-z0-9._%+-]+@[^\s@]+\.[^\s@.]+'                // name@host.tld
             . '|(?:https?://|www\.)\S+'                                  // a full web address
-            . '|(?:[a-z0-9-]+\.)+(?:com|org|net|edu|gov|info|biz|io|co|us|uk|ca|au|de)(?:[/?#]\S*)?)$~iu'; // a bare one
+            . '|(?:[a-z0-9-]+\.)+(?-i:com|org|net|edu|gov|info|biz|io|co|us|uk|ca|au|de)(?:[/?#]\S*)?)$~iu'; // a bare one; "Contact.Us" is words
         foreach ( explode( ' ', strtr( $text, "\t\r\n|,;", '      ' ) ) as $word ) {
             $word = trim( $word, '()[]<>{}.:!?"\'-' );
             if ( '' !== $word && ! self::search( $address, $word, $m ) ) {

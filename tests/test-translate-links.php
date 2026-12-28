@@ -165,7 +165,9 @@ class Test_Translate_Links extends Anchor_Translate_TestCase {
 	public function test_an_encoded_first_character_is_a_path_not_a_placeholder() {
 		$this->assertSame( '/es/services/%C3%A9tude/', $this->localize( '%C3%A9tude/' ) );
 		$this->assertSame( '%%permalink%%', $this->localize( '%%permalink%%' ) );
-		$this->assertSame( '%url%', $this->localize( '%url%' ) );
+		foreach ( [ '%url%', '%date%', '%category%/x/', '%FACEBOOK_URL%' ] as $placeholder ) {
+			$this->assertSame( $placeholder, $this->localize( $placeholder ) );
+		}
 	}
 
 	public function test_the_default_language_code_is_an_ordinary_slug() {

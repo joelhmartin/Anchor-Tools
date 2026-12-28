@@ -200,7 +200,9 @@ class Anchor_Translate_Admin_Actions {
             sprintf( __( 'Refilling allows up to %s more of Google charges. Are you sure?', 'anchor-schema' ), Anchor_Translate_Status_Panel::refill_cost() ),
             __( 'Yes, refill the allowance', 'anchor-schema' )
         );
-        Anchor_Translate_Spend_Ledger::grant_warm_allowance();
+        if ( ! Anchor_Translate_Spend_Ledger::grant_warm_allowance() ) {
+            $this->finish( 'error', __( 'The allowance was not refilled: the database did not accept the change. Please try again.', 'anchor-schema' ) );
+        }
         /* translators: %s: number of characters */
         $this->finish( 'success', sprintf( __( 'First-run allowance refilled: %s characters.', 'anchor-schema' ), number_format_i18n( Anchor_Translate_Spend_Ledger::warm_remaining() ) ) );
     }

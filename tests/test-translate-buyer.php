@@ -616,6 +616,11 @@ class Test_Translate_Buyer extends Anchor_Translate_TestCase {
 		$this->assertSame( 'anchor_translate_budget', $results['de']->get_error_code() );
 		$this->assertArrayNotHasKey( 'it', $results );
 		$this->assertSame( 22, $this->spent() );
+		$this->assertNull( Anchor_Translate_Breaker::state(), 'Google answered twice: nothing is wrong with the account.' );
+
+		$this->pause( 'anchor_translate_breaker' );
+		$this->test_api( [ 'es' ] );
+		$this->assertNotNull( Anchor_Translate_Breaker::state(), 'No budget and no answer: nothing is known.' );
 	}
 
 	/* ------------------------------------------------------------------ time */

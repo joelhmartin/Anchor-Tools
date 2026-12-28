@@ -116,14 +116,16 @@ class Anchor_Translate_Spend_Ledger {
     /**
      * Set (not add to) the one-time pool. Called when translation is switched on. Does nothing until the
      * schema is current: run Anchor_Translate_Schema::maybe_install() first.
+     *
+     * @return bool Whether the pool is full now.
      */
-    public static function grant_warm_allowance(): void {
+    public static function grant_warm_allowance(): bool {
         if ( ! self::ready() ) {
-            return;
+            return false;
         }
         $table     = Anchor_Translate_Schema::ledger_table();
         $allowance = self::allowance();
-        self::write(
+        return null !== self::attempt(
             "INSERT INTO {$table} (bucket, chars) VALUES (%s, %d) ON DUPLICATE KEY UPDATE chars = %d",
             [ self::WARM, $allowance, $allowance ]
         );
@@ -160,9 +162,15 @@ class Anchor_Translate_Spend_Ledger {
 
     /** @return int Affected rows; 0 on a database error, so a broken ledger refuses all spending. */
     private static function write( string $sql, array $args ): int {
+        return (int) self::attempt( $sql, $args );
+    }
+
+    /** @return int|null Rows changed, which is 0 when they were like that already; null when the database refused. */
+    private static function attempt( string $sql, array $args ): ?int {
         global $wpdb;
         return Anchor_Translate_Schema::quietly( static function () use ( $wpdb, $sql, $args ) {
-            return (int) $wpdb->query( $wpdb->prepare( $sql, $args ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+            $changed = $wpdb->query( $wpdb->prepare( $sql, $args ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+            return false === $changed ? null : (int) $changed;
         } );
     }
 }

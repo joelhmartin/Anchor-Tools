@@ -32,7 +32,7 @@ class Anchor_Translate_Slug_Conflicts {
             'post_name__in'    => $codes,
             'post_type'        => array_values( array_diff( get_post_types( [ 'public' => true ] ), [ 'attachment' ] ) ),
             'post_status'      => [ 'publish', 'private' ],
-            'numberposts'      => 20,
+            'numberposts'      => -1, // Any number of child pages may share the slug, and only one at the top is hidden.
             'suppress_filters' => true,
         ] );
         $out = [];
@@ -74,6 +74,10 @@ class Anchor_Translate_Slug_Conflicts {
                 $front = empty( $object->rewrite['with_front'] ) ? '' : $wp_rewrite->front;
                 /* translators: %s: a kind of content, such as Events */
                 $bases[] = [ trim( $front, '/' ) . '/' . $object->rewrite['slug'], sprintf( __( 'the addresses of “%s”', 'anchor-schema' ), $object->label ) ];
+                if ( is_string( $object->has_archive ?? null ) ) { // An address of its own; true means the one above.
+                    /* translators: %s: a kind of content, such as Events */
+                    $bases[] = [ trim( $front, '/' ) . '/' . $object->has_archive, sprintf( __( 'the archive “%s”', 'anchor-schema' ), $object->label ) ];
+                }
             }
         }
 

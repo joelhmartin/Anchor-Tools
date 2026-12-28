@@ -416,7 +416,7 @@ class Test_Translate_Store extends Anchor_Translate_TestCase {
 
 		$this->old_version_runs( 80 ); // Downgraded, and upgraded again.
 		add_rewrite_rule( '^(es)(?:/(.*))?/?$', 'index.php?at_old=1', 'top' );
-		update_option( 'rewrite_rules', [ '^(es)(?:/(.*))?/?$' => 'index.php?at_old=1' ] );
+		update_option( 'rewrite_rules', [ '^(es)(?:/(.*))?/?$' => 'index.php?at_old=1' ], false );
 		$GLOBALS['wp_rewrite']->extra_rules_top = [];
 		for ( $i = 0; $i < 10 && $this->request(); $i++ );
 		Anchor_Translate_Schema::maybe_install();

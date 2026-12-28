@@ -206,6 +206,27 @@ class Test_Translate_Admin extends Anchor_Translate_TestCase {
 		$this->assertSame( '', $this->messages( 'error' ) );
 	}
 
+	public function test_many_harmless_matches_do_not_hide_a_conflict() {
+		self::factory()->post->create( [ 'post_type' => 'page', 'post_name' => 'es', 'post_title' => 'Especialidades', 'post_date' => '2020-01-01 00:00:00' ] );
+		for ( $i = 0; $i < 21; $i++ ) {
+			$parent = self::factory()->post->create( [ 'post_type' => 'page' ] );
+			self::factory()->post->create( [ 'post_type' => 'page', 'post_name' => 'es', 'post_parent' => $parent ] );
+		}
+		$found = Anchor_Translate_Slug_Conflicts::find( [ 'es' ] );
+		$this->assertCount( 1, $found );
+		$this->assertStringContainsString( 'Especialidades', $found[0] );
+	}
+
+	public function test_an_archive_with_an_address_of_its_own_is_found() {
+		register_post_type( 'at_product', [ 'public' => true, 'label' => 'Products', 'rewrite' => [ 'slug' => 'products' ], 'has_archive' => 'es' ] );
+		register_post_type( 'at_hidden', [ 'public' => true, 'label' => 'Unrouted', 'rewrite' => false, 'has_archive' => 'es' ] );
+		$found = Anchor_Translate_Slug_Conflicts::find( [ 'es' ] );
+		unregister_post_type( 'at_product' );
+		unregister_post_type( 'at_hidden' );
+		$this->assertCount( 1, $found );
+		$this->assertStringContainsString( 'Products', $found[0] );
+	}
+
 	public function test_one_save_shows_one_set_of_messages() {
 		self::factory()->post->create( [ 'post_type' => 'page', 'post_name' => 'es', 'post_title' => 'Especialidades' ] );
 		$this->admin()->register_settings();
@@ -249,6 +270,14 @@ class Test_Translate_Admin extends Anchor_Translate_TestCase {
 
 		$this->save( [ 'enabled' => false, 'languages' => "en:English\nes:Español\nfr:Français" ] );
 		$this->assertStringContainsString( 'until translation is switched on', $this->messages( 'info' ) );
+	}
+
+	public function test_the_estimate_covers_all_added_languages_together() {
+		update_option( self::OPTION, self::OPTIONS, false );
+		$this->pool( 200000 ); // Enough for one.
+		$this->save( [ 'languages' => "en:English\nes:Español\nfr:Français\nde:Deutsch" ] );
+		$this->assertStringContainsString( 'about 300,000 characters, or $6.00', $this->messages( 'warning' ) );
+		$this->assertStringContainsString( 'Only 200,000 first-run characters are left', $this->messages( 'warning' ) );
 	}
 
 	public function test_a_short_pool_is_warned_about_with_the_refill_and_not_refilled() {
@@ -458,6 +487,20 @@ class Test_Translate_Admin extends Anchor_Translate_TestCase {
 		update_option( self::OPTION, [ 'enabled' => false ] + self::OPTIONS, false );
 		$wpdb->update( Anchor_Translate_Schema::ledger_table(), [ 'chars' => 500 ], [ 'bucket' => 'warm' ] );
 		$this->assertSame( 'error', $this->act( 'refill', 'anchor_translate_refill', [ 'confirmed' => '1' ] )['type'] );
+		$this->assertSame( 500, Anchor_Translate_Spend_Ledger::warm_remaining() );
+	}
+
+	public function test_a_refill_the_database_refuses_is_reported() {
+		update_option( self::OPTION, self::OPTIONS, false );
+		$this->pool( 500 );
+		$break = static function ( $query ) {
+			return 0 === strpos( $query, 'INSERT INTO ' . Anchor_Translate_Schema::ledger_table() ) ? 'INSERT INTO nowhere_at_all VALUES (1)' : $query;
+		};
+		add_filter( 'query', $break );
+		$notice = $this->act( 'refill', 'anchor_translate_refill', [ 'confirmed' => '1' ] );
+		remove_filter( 'query', $break );
+		$this->assertSame( 'error', $notice['type'] );
+		$this->assertStringContainsString( 'not refilled', $notice['message'] );
 		$this->assertSame( 500, Anchor_Translate_Spend_Ledger::warm_remaining() );
 	}
 

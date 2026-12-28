@@ -529,6 +529,9 @@ class Anchor_Translate_Phrase_Buyer {
             $this->used += microtime( true ) - $started;
             if ( is_wp_error( $rows ) ) {
                 $results[ $code ] = $rows;
+                if ( 'anchor_translate_budget' === $rows->get_error_code() ) {
+                    break; // Our own limit: what worked before it still counts.
+                }
                 if ( empty( $rows->get_error_data()['language_only'] ) ) {
                     return $results;
                 }

@@ -155,9 +155,9 @@ class Anchor_Translate_Settings_Input {
         if ( ! $added ) {
             return;
         }
-        // The size of the site is what one language already needed.
+        // The size of the site is what one language already needed, and each new one needs that again.
         $stored = array_column( Anchor_Translate_Phrase_Store::counts(), 'characters' );
-        $needed = $stored ? max( $stored ) : 150000;
+        $needed = ( $stored ? max( $stored ) : 150000 ) * count( $added );
 
         $message = sprintf(
             /* translators: 1: language codes, 2: characters, 3: price */

@@ -154,7 +154,8 @@ if ( get_option( 'anchor_announcements_delete_data_on_uninstall' ) ) {
  * -- Anchor Translate -----------------------------------------------------
  * Machine translations of public copy and a character tally: both can be rebuilt, so nothing is kept.
  * Mirrors anchor-translate/includes/class-schema.php (tables, DB option, cron) and
- * anchor-translate.php (OPTION_KEY), plus the breaker, clean-up marker and older leftovers.
+ * anchor-translate.php (OPTION_KEY), plus the breakers (one for the site and one per language), clean-up marker, the
+ * list of large pages and older leftovers. The visitor cookie anchor_translate_private expires after 15 minutes.
  */
 $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}anchor_translate_phrases" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}anchor_translate_ledger" );  // phpcs:ignore WordPress.DB.DirectDatabaseQuery
@@ -162,10 +163,18 @@ $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}anchor_translate_ledger" );  
 delete_option( 'anchor_translate_options' );
 delete_option( 'anchor_translate_db_version' );
 delete_option( 'anchor_translate_budget' );
-delete_option( 'anchor_translate_breaker' );
+delete_option( 'anchor_translate_install_failed' );
+delete_option( 'anchor_translate_large_pages' );
 delete_option( 'anchor_translate_legacy_removed' );
 delete_option( 'anchor_translate_rewrite_version' );
-delete_option( 'anchor_translate_global_version' );
+if ( false !== get_option( 'anchor_translate_global_version' ) ) {
+	// The first releases named their transients at_*.
+	$wpdb->query( "DELETE FROM {$wpdb->options} WHERE option_name LIKE '\_transient\_at\_%' OR option_name LIKE '\_transient\_timeout\_at\_%'" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+	delete_option( 'anchor_translate_global_version' );
+}
+foreach ( $wpdb->get_col( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE 'anchor\_translate\_breaker%'" ) as $anchor_translate_breaker ) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+	delete_option( $anchor_translate_breaker );
+}
 
 wp_clear_scheduled_hook( 'anchor_translate_prune_phrases' );
 

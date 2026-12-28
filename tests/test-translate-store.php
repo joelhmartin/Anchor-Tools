@@ -473,6 +473,20 @@ class Test_Translate_Store extends Anchor_Translate_TestCase {
 		$this->assertSame( '1', get_option( Anchor_Translate_Legacy::DONE_OPTION ) );
 	}
 
+	/** Uninstall runs without the plugin's code, so the names are written out there. */
+	public function test_uninstall_removes_everything_the_module_stores() {
+		$uninstall = file_get_contents( ANCHOR_TOOLS_PLUGIN_DIR . 'uninstall.php' );
+		foreach ( [
+			Anchor_Translate_Module::OPTION_KEY, Anchor_Translate_Schema::VERSION_OPTION, Anchor_Translate_Schema::FAILED_OPTION,
+			Anchor_Translate_Schema::LEGACY_BUDGET_OPTION, Anchor_Translate_Large_Pages::OPTION, Anchor_Translate_Legacy::DONE_OPTION,
+			Anchor_Translate_Legacy::MARKER,
+		] as $option ) {
+			$this->assertStringContainsString( "delete_option( '$option' );", $uninstall );
+		}
+		$this->assertStringContainsString( "wp_clear_scheduled_hook( '" . Anchor_Translate_Schema::CRON_HOOK . "' );", $uninstall );
+		$this->assertStringContainsString( str_replace( '_', '\\_', Anchor_Translate_Breaker::OPTION ) . '%', $uninstall );
+	}
+
 	public function test_installed_schema_costs_no_extra_queries() {
 		global $wpdb;
 		Anchor_Translate_Schema::maybe_install();

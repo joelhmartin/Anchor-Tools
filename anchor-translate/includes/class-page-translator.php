@@ -9,6 +9,7 @@
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
+require_once __DIR__ . '/class-request.php';
 require_once __DIR__ . '/class-html-reader.php';
 require_once __DIR__ . '/class-page-scan.php';
 
@@ -28,12 +29,13 @@ class Anchor_Translate_Page_Translator {
 
     /**
      * @param bool $cache_only Use stored translations only; never call Google.
-     * @return array{html: string, missing: int, blocked: bool}
-     *         missing: pieces left in the original language. blocked: buying them was refused or failed.
-     *         Missing without blocked is a normal, final state.
+     * @return array{html: string, missing: int, total: int, blocked: bool, failed: bool}
+     *         total: pieces with something to translate. missing: those left in the original language.
+     *         blocked: buying them was refused or failed. Missing without blocked is a normal, final state.
+     *         failed: something broke and the page is as it came.
      */
     public function translate( string $html, string $lang, bool $cache_only ): array {
-        $unchanged = [ 'html' => $html, 'missing' => 0, 'blocked' => false ];
+        $unchanged = [ 'html' => $html, 'missing' => 0, 'total' => 0, 'blocked' => false, 'failed' => false ];
         if ( '' === $html || ! $this->language->is_enabled( $lang ) || ! class_exists( 'Anchor_Translate_Html_Reader', false ) ) {
             return $unchanged;
         }
@@ -43,7 +45,7 @@ class Anchor_Translate_Page_Translator {
             if ( class_exists( 'Anchor_Schema_Logger' ) ) {
                 Anchor_Schema_Logger::log( 'translate:page', [ 'error' => get_class( $e ) ] );
             }
-            return [ 'missing' => 1 ] + $unchanged;
+            return [ 'missing' => 1, 'total' => 1, 'failed' => true ] + $unchanged;
         }
     }
 
@@ -65,13 +67,15 @@ class Anchor_Translate_Page_Translator {
         return [
             'html'    => '' === $out ? $html : $out,
             'missing' => count( $bought['missing'] ),
+            'total'   => count( $bought['missing'] ) + count( $bought['found'] ),
             'blocked' => $bought['blocked'],
+            'failed'  => false,
         ];
     }
 
     private function scan( string $html, string $lang ): Anchor_Translate_Page_Scan {
         $classes = [];
-        $ids     = [];
+        $ids     = [ 'wpadminbar' ]; // Staff tools, in the language staff use.
         foreach ( self::lines( $this->options['exclude_selectors'] ?? '' ) as $selector ) {
             if ( '.' === $selector[0] ) {
                 $classes[] = substr( $selector, 1 );
@@ -84,17 +88,7 @@ class Anchor_Translate_Page_Translator {
         $localize = function ( string $url, string $base ) use ( $lang, &$seen ) {
             return $seen[ $base ][ $url ] ?? ( $seen[ $base ][ $url ] = $this->language->localize_url( $url, $lang, $base ) );
         };
-        return new Anchor_Translate_Page_Scan( $html, $classes, $ids, $localize, self::page_url() );
-    }
-
-    /** The URL of the page being rendered, its language prefix already removed. */
-    private static function page_url(): string {
-        $home = wp_parse_url( home_url( '/' ) );
-        $uri  = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : '';
-        if ( '/' !== substr( $uri, 0, 1 ) || '/' === substr( $uri, 1, 1 ) ) {
-            return home_url( '/' );
-        }
-        return $home['scheme'] . '://' . $home['host'] . ( isset( $home['port'] ) ? ':' . $home['port'] : '' ) . $uri;
+        return new Anchor_Translate_Page_Scan( $html, $classes, $ids, $localize, Anchor_Translate_Request::url() );
     }
 
     /**

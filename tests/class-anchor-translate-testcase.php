@@ -2,7 +2,7 @@
 /**
  * Shared base case for the Translate suite.
  *
- * The module is not enabled in the bootstrap's module list, so the include files are loaded here.
+ * The module is not enabled in the bootstrap's module list, so its files are loaded here.
  *
  * @package Anchor\Translate\Tests
  */
@@ -20,10 +20,8 @@ abstract class Anchor_Translate_TestCase extends WP_UnitTestCase {
 		$this->server_backup = $_SERVER;
 		$this->google_calls  = [];
 
-		$dir = ANCHOR_TOOLS_PLUGIN_DIR . 'anchor-translate/includes/';
-		foreach ( [ 'budget', 'google-provider', 'language', 'shortcode', 'response-translator', 'request', 'schema', 'phrase-store', 'spend-ledger', 'segment', 'phrase-buyer', 'page-translator' ] as $name ) {
-			require_once $dir . 'class-' . $name . '.php';
-		}
+		require_once ANCHOR_TOOLS_PLUGIN_DIR . 'anchor-translate/anchor-translate.php';
+		Anchor_Translate_Module::load_includes();
 	}
 
 	public function tear_down() {

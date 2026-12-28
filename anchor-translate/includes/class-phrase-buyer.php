@@ -26,6 +26,8 @@ class Anchor_Translate_Phrase_Buyer {
     const BREAKER_MAX    = 3600;
 
     private $source;
+    /** @var callable|null */
+    private $may_buy;
     private $blocked = false;
     /** @var array Sentence wires whose bought translation did not fit: only their text runs are bought. */
     private $rejected = [];
@@ -34,9 +36,14 @@ class Anchor_Translate_Phrase_Buyer {
     /** @var array|null Breaker bookkeeping for the one attempt a translate() call makes. */
     private $attempt = null;
 
-    /** @param string $source Language of the site's own text; empty lets Google detect it. */
-    public function __construct( string $source = '' ) {
-        $this->source = $source;
+    /**
+     * @param string        $source  Language of the site's own text; empty lets Google detect it.
+     * @param callable|null $may_buy Asked once per translate() call, just before its first paid request. False
+     *                               counts as blocked.
+     */
+    public function __construct( string $source = '', ?callable $may_buy = null ) {
+        $this->source  = $source;
+        $this->may_buy = $may_buy;
     }
 
     /**
@@ -156,8 +163,12 @@ class Anchor_Translate_Phrase_Buyer {
      */
     private function buy( array $wanted, string $lang ): void {
         $batches = $this->blocked ? [] : $this->batches( array_map( 'strval', array_keys( $wanted ) ), $lang );
+        $first   = null === $this->attempt;
         if ( ! $batches || ! $this->begin_attempt() ) {
             return;
+        }
+        if ( $first ) {
+            $this->reread( $wanted, $lang );
         }
         foreach ( $batches as $batch ) {
             $now = self::fresh_breaker();
@@ -167,12 +178,22 @@ class Anchor_Translate_Phrase_Buyer {
             }
             // A run bought by an earlier batch's fallback may be waiting in this one: never send it twice.
             $batch = array_values( array_filter( $batch, function ( $wire ) {
-                return ! isset( $this->have[ $wire ] );
+                return ! isset( $this->have[ $wire ] ) && ! isset( $this->rejected[ $wire ] );
             } ) );
             if ( $batch ) {
                 $this->buy_batch( $batch, $wanted, $lang );
             }
         }
+    }
+
+    /**
+     * Another request may have bought the same page between our first look and being allowed to buy: use what
+     * it stored instead of paying again.
+     */
+    private function reread( array $wanted, string $lang ): void {
+        $known       = $this->rejected;
+        $this->have += $this->stored( $wanted, $lang );
+        $this->fall_back( array_intersect_key( $wanted, array_diff_key( $this->rejected, $known ) ), $lang, false );
     }
 
     /**
@@ -191,6 +212,10 @@ class Anchor_Translate_Phrase_Buyer {
             return false;
         }
         $state = self::fresh_breaker();
+        if ( ( $state && $state['open'] ) || ( $this->may_buy && ! ( $this->may_buy )() ) ) {
+            $this->blocked = true;
+            return false;
+        }
         $probe = null !== $state;
         if ( $probe ) {
             if ( ! $this->claim_probe() ) {

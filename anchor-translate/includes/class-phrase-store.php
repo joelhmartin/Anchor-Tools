@@ -174,6 +174,14 @@ class Anchor_Translate_Phrase_Store {
         } );
     }
 
+    /** Delete everything bought. It is all billed again if translation is switched back on. */
+    public static function clear(): void {
+        global $wpdb;
+        Anchor_Translate_Schema::quietly( static function () use ( $wpdb ) {
+            return $wpdb->query( 'DELETE FROM ' . Anchor_Translate_Schema::phrase_table() ); // phpcs:ignore WordPress.DB.PreparedSQL
+        } );
+    }
+
     private static function days_ago( int $days ): string {
         return gmdate( 'Y-m-d', time() - $days * DAY_IN_SECONDS );
     }

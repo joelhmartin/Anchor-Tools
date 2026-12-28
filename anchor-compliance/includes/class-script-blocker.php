@@ -76,10 +76,8 @@ class Anchor_Compliance_Script_Blocker {
 	}
 
 	/**
-	 * Contexts where rewriting is wrong or pointless. Note that Anchor
-	 * Translate's internal page fetch is deliberately NOT excluded: that
-	 * subrequest carries no cookies, so it renders the conservative blocked
-	 * variant and the front-end runtime relaxes it for the real visitor.
+	 * Contexts where rewriting is wrong or pointless. Pages translated by
+	 * Anchor Translate are ordinary page requests and are not excluded.
 	 */
 	public function should_run() {
 		$opts = Anchor_Compliance_Settings::get();

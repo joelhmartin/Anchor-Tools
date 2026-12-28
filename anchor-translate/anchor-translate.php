@@ -2,23 +2,20 @@
 /**
  * Anchor Tools module: Anchor Translate.
  *
- * Server-rendered translation via Google Cloud Translation API
- * using language-specific URLs.
+ * Every public page also exists under a language prefix (/es/about/). It is the English page, rendered by
+ * WordPress as usual and translated in the same request with the Google Cloud Translation API. This file
+ * boots the parts and holds the settings screen.
  */
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
 class Anchor_Translate_Module {
 
-    const OPTION_KEY       = 'anchor_translate_options';
-    const PAGE_SLUG        = 'anchor-translate';
-    const REWRITE_VERSION  = '4';
-    const REWRITE_OPTION   = 'anchor_translate_rewrite_version';
-    const TRANSIENT_PREFIX = 'anchor_translate_render_';
+    const OPTION_KEY = 'anchor_translate_options';
+    const PAGE_SLUG  = 'anchor-translate';
 
     private $language;
-    private $provider;
-    private $translator;
+    private $purger;
     private $opts = [];
 
     private function defaults() {
@@ -41,42 +38,86 @@ class Anchor_Translate_Module {
     }
 
     public function __construct() {
-        $this->load_includes();
+        self::load_includes();
 
-        $this->opts      = $this->get_options();
-        $this->language  = new Anchor_Translate_Language( $this->opts );
-        $this->provider  = new Anchor_Translate_Google_Provider();
-        $this->translator = new Anchor_Translate_Response_Translator( $this->provider, $this->language, $this->opts );
+        $this->opts     = $this->get_options();
+        $this->language = new Anchor_Translate_Language( $this->opts );
+        $this->purger   = new Anchor_Translate_Cache_Purger( $this->language );
 
         add_filter( 'anchor_settings_tabs', [ $this, 'register_tab' ], 100 );
         add_action( 'admin_init', [ $this, 'register_settings' ] );
         add_action( 'admin_post_anchor_translate_test_api', [ $this, 'handle_api_test' ] );
         add_action( 'admin_post_anchor_translate_deactivate_cleanup', [ $this, 'handle_deactivate_cleanup' ] );
         add_action( 'update_option_' . self::OPTION_KEY, [ $this, 'on_options_updated' ], 10, 2 );
+        add_action( 'add_option_' . self::OPTION_KEY, [ $this, 'on_options_added' ], 10, 2 );
 
-        add_action( 'save_post', [ $this, 'purge_translations_for_post' ], 20, 2 );
-        add_action( 'trashed_post', [ $this, 'purge_translations_for_post' ], 20 );
-        add_action( 'deleted_post', [ $this, 'purge_translations_for_post' ], 20 );
+        if ( ! $this->supported() ) {
+            add_action( 'admin_notices', [ $this, 'print_unsupported_notice' ] );
+            foreach ( Anchor_Translate_Shortcode::TAGS as $tag ) {
+                add_shortcode( $tag, '__return_empty_string' ); // Or pages would show the shortcode itself.
+            }
+            return;
+        }
 
-        add_action( 'init', [ $this, 'register_rewrite_rules' ] );
-        add_action( 'init', [ $this, 'maybe_flush_rewrite_rules' ], 20 );
-        add_filter( 'query_vars', [ $this, 'register_query_vars' ] );
-        add_filter( 'redirect_canonical', [ $this, 'disable_canonical_redirect' ], 10, 2 );
-
+        Anchor_Translate_Legacy::hook();
         if ( ! is_admin() ) {
             $this->boot_frontend();
         }
-
-        $this->maybe_cleanup_legacy();
+        if ( $this->is_activated() ) {
+            $this->boot_translation();
+        }
     }
 
-    private function load_includes() {
-        $dir = ANCHOR_TOOLS_PLUGIN_DIR . 'anchor-translate/includes/';
-        require_once $dir . 'class-budget.php';
-        require_once $dir . 'class-google-provider.php';
-        require_once $dir . 'class-language.php';
-        require_once $dir . 'class-shortcode.php';
-        require_once $dir . 'class-response-translator.php';
+    public static function load_includes(): void {
+        $dir = __DIR__ . '/includes/';
+        foreach ( [ 'schema', 'phrase-store', 'spend-ledger', 'segment', 'phrase-buyer', 'request', 'language', 'page-translator', 'page-lock', 'missing-notice', 'redirects', 'response', 'cache-purger', 'legacy', 'shortcode' ] as $name ) {
+            require_once $dir . 'class-' . $name . '.php';
+        }
+    }
+
+    /** Pages are read with WordPress's own HTML API, complete enough since 6.5. */
+    protected function supported(): bool {
+        return method_exists( 'WP_HTML_Tag_Processor', 'next_token' );
+    }
+
+    public function print_unsupported_notice(): void {
+        if ( current_user_can( 'manage_options' ) ) {
+            echo '<div class="notice notice-warning"><p>' . esc_html__( 'Anchor Translate needs WordPress 6.5 or newer. Translated pages are off until WordPress is updated.', 'anchor-schema' ) . '</p></div>';
+        }
+    }
+
+    private function boot_translation(): void {
+        Anchor_Translate_Schema::maybe_install(); // When this fails the buyer and the ledger refuse to spend.
+        add_action( 'init', [ $this, 'schedule_prune' ] );
+        add_action( Anchor_Translate_Schema::CRON_HOOK, [ Anchor_Translate_Phrase_Store::class, 'prune' ] );
+        $this->purger->hook();
+
+        // REST_REQUEST is not defined this early; /es/wp-json/ is sent to its real address below.
+        if ( is_admin() || wp_doing_ajax() || wp_doing_cron() || isset( $_GET['rest_route'] ) || ( defined( 'WP_CLI' ) && WP_CLI ) ) { // phpcs:ignore WordPress.Security.NonceVerification
+            return;
+        }
+        $this->leave_prefix_off_endpoints();
+        if ( Anchor_Translate_Request::boot( $this->language ) ) {
+            ( new Anchor_Translate_Redirects( $this->language ) )->hook();
+            Anchor_Translate_Missing_Notice::hook();
+            ( new Anchor_Translate_Response( $this->language, $this->opts ) )->start();
+        }
+    }
+
+    /** /es/wp-login.php and /es/about/photo.jpg do not exist: send the visitor to the address that does. */
+    private function leave_prefix_off_endpoints(): void {
+        $home   = wp_parse_url( home_url( '/' ) );
+        $target = Anchor_Translate_Request::misplaced( (string) ( $_SERVER['REQUEST_URI'] ?? '' ), $home['path'] ?? '/', $this->language->get_non_default_codes() );
+        if ( null !== $target && Anchor_Translate_Request::is_read() ) {
+            Anchor_Translate_Redirects::send( $home['scheme'] . '://' . $home['host'] . ( isset( $home['port'] ) ? ':' . $home['port'] : '' ) . $target );
+            exit;
+        }
+    }
+
+    public function schedule_prune(): void {
+        if ( ! wp_next_scheduled( Anchor_Translate_Schema::CRON_HOOK ) ) {
+            wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', Anchor_Translate_Schema::CRON_HOOK );
+        }
     }
 
     private function boot_frontend() {
@@ -84,7 +125,6 @@ class Anchor_Translate_Module {
         $shortcode->init();
 
         add_action( 'wp_enqueue_scripts', [ $this, 'enqueue_frontend' ] );
-        add_action( 'template_redirect', [ $this, 'handle_translated_request' ], 0 );
         add_action( 'wp_head', [ $this, 'emit_default_language_hreflang' ], 1 );
     }
 
@@ -93,9 +133,7 @@ class Anchor_Translate_Module {
      *
      * hreflang annotation must be reciprocal — if /es/ points at / but / does
      * not point back at /es/, Google discards the pairing and the translated
-     * set earns no international-targeting benefit at all. Translated responses
-     * get their cluster injected into the DOM by the response translator; this
-     * is the other half, and without it the whole feature was SEO-inert.
+     * set earns no international-targeting benefit at all.
      */
     public function emit_default_language_hreflang() {
         if ( ! $this->is_activated() || ! $this->language->is_default() ) {
@@ -142,246 +180,24 @@ class Anchor_Translate_Module {
         );
     }
 
-    public function register_rewrite_rules() {
-        if ( ! $this->is_activated() ) {
-            return;
-        }
-        $codes = $this->language->get_non_default_codes();
-        if ( empty( $codes ) ) {
-            return;
-        }
-
-        $pattern = implode( '|', array_map( static function( $code ) {
-            return preg_quote( $code, '#' );
-        }, $codes ) );
-
-        add_rewrite_rule(
-            '^(' . $pattern . ')(?:/(.*))?/?$',
-            'index.php?' . Anchor_Translate_Language::QUERY_VAR_LANG . '=$matches[1]&' . Anchor_Translate_Language::QUERY_VAR_PATH . '=$matches[2]',
-            'top'
-        );
-    }
-
-    public function maybe_flush_rewrite_rules() {
-        if ( get_option( self::REWRITE_OPTION ) === self::REWRITE_VERSION ) {
-            return;
-        }
-
-        flush_rewrite_rules( false );
-        update_option( self::REWRITE_OPTION, self::REWRITE_VERSION, false );
+    /** The first save ever creates the option, which WordPress announces differently. */
+    public function on_options_added( $option, $value ) {
+        $this->on_options_updated( [], $value );
     }
 
     public function on_options_updated( $old_value, $value ) {
         $was_enabled = ! empty( $old_value['enabled'] );
         $is_enabled  = ! empty( $value['enabled'] );
 
-        if ( $was_enabled !== $is_enabled ) {
-            // Force a rewrite-rule rebuild on next request — register_rewrite_rules
-            // is gated by is_activated(), so toggling activation must re-flush.
-            delete_option( self::REWRITE_OPTION );
+        // Switching on means a whole site is about to be translated for the first time, which the daily cap
+        // is deliberately too small for. The tables must exist before the pool can be granted.
+        if ( ! $was_enabled && $is_enabled && Anchor_Translate_Schema::maybe_install() ) {
+            Anchor_Translate_Spend_Ledger::grant_warm_allowance();
         }
-
-        if ( ! $was_enabled && $is_enabled ) {
-            // Switching translation on means an entire site is about to be
-            // translated for the first time, which the daily cap is deliberately
-            // too small to absorb. Grant the one-time warm pool here so standing
-            // up a new site just works, instead of spending its first week
-            // redirecting to English while someone works out why.
-            Anchor_Translate_Budget::grant_warm_allowance();
+        if ( ! $is_enabled ) {
+            wp_clear_scheduled_hook( Anchor_Translate_Schema::CRON_HOOK );
         }
-
-        // Existing translations cached under the old language/option set are now stale.
-        $this->delete_render_transients();
-        $this->purge_page_caches();
-    }
-
-    /**
-     * Invalidate translated copies of a post when its source copy changes.
-     *
-     * Host page caches purge by post URL, and they have no idea that
-     * /es/<slug>/ is a view of the same post — verified on Kinsta, where after
-     * an edit the English URL refreshed within 15s while the translated URL
-     * kept serving the old copy indefinitely. The translation layer itself was
-     * correct throughout (its stored source hash detects the edit and
-     * re-renders, re-billing only the changed phrases); the stale copy was
-     * being served by the CDN before PHP ever ran.
-     *
-     * Hosts expose only a site-wide purge, so that is what we trigger. It is
-     * the same purge a settings change already performs, and it runs only on an
-     * actual content edit.
-     */
-    public function purge_translations_for_post( $post_id, $post = null ) {
-        if ( ! $this->is_activated() ) {
-            return;
-        }
-        if ( wp_is_post_revision( $post_id ) || wp_is_post_autosave( $post_id ) ) {
-            return;
-        }
-        if ( defined( 'DOING_AUTOSAVE' ) && DOING_AUTOSAVE ) {
-            return;
-        }
-
-        $post = $post ?: get_post( $post_id );
-        if ( $post && ! in_array( get_post_status( $post ), [ 'publish', 'trash', 'private' ], true ) ) {
-            return; // drafts have no translated URL to invalidate
-        }
-
-        // Once per request, however many posts a bulk edit touches.
-        static $done = false;
-        if ( $done ) {
-            return;
-        }
-        $done = true;
-
-        // Deliberately NOT dropping render transients here. The stored source
-        // hash already detects the edit and re-renders that one page by itself,
-        // whereas clearing them would force all ~70 pages to re-render for a
-        // one-page change. Only the host cache needs telling.
-        $this->purge_page_caches();
-    }
-
-    public function purge_page_caches() {
-        if ( function_exists( 'wp_cache_flush' ) ) {
-            wp_cache_flush();
-        }
-
-        if ( class_exists( 'Developer_Tools_Settings' ) && function_exists( 'developer_tools_clear_cache' ) ) {
-            developer_tools_clear_cache();
-        }
-        // Kinsta. The guard used to test for \Jeedo\KinstaMUPlugins\Cache\CachePurge,
-        // a namespace current kinsta-mu-plugins does not ship — verified MISSING on
-        // a live Kinsta host whose actual API is Kinsta\Cache_Purge, reached through
-        // the global $kinsta_cache. The guard therefore never matched and the purge
-        // silently never ran, which is why translated URLs kept serving pre-edit
-        // copy from the host cache. Prefer the real object; keep the URL trigger as
-        // a fallback for hosts that still expose the old shape.
-        global $kinsta_cache;
-        if ( isset( $kinsta_cache->kinsta_cache_purge ) && method_exists( $kinsta_cache->kinsta_cache_purge, 'purge_complete_caches' ) ) {
-            $kinsta_cache->kinsta_cache_purge->purge_complete_caches();
-        } elseif ( class_exists( '\Jeedo\KinstaMUPlugins\Cache\CachePurge' ) || defined( 'KINSTAMU_VERSION' ) ) {
-            wp_remote_get( home_url( '/?kinsta-clear-cache-all' ), [ 'blocking' => false ] );
-        }
-
-        if ( function_exists( 'rocket_clean_domain' ) ) {
-            rocket_clean_domain();
-        }
-        if ( function_exists( 'wp_cache_clear_cache' ) ) {
-            wp_cache_clear_cache();
-        }
-        if ( function_exists( 'w3tc_flush_all' ) ) {
-            w3tc_flush_all();
-        }
-        if ( class_exists( 'LiteSpeed\Purge' ) ) {
-            do_action( 'litespeed_purge_all' );
-        }
-
-        do_action( 'anchor_cache_purged' );
-    }
-
-    public function register_query_vars( $vars ) {
-        $vars[] = Anchor_Translate_Language::QUERY_VAR_LANG;
-        $vars[] = Anchor_Translate_Language::QUERY_VAR_PATH;
-        return $vars;
-    }
-
-    public function disable_canonical_redirect( $redirect, $requested ) {
-        if ( ! $this->is_activated() ) {
-            return $redirect;
-        }
-        if ( ! $this->language->is_default() ) {
-            return false;
-        }
-        return $redirect;
-    }
-
-    public function handle_translated_request() {
-        if ( ! $this->is_activated() ) {
-            return;
-        }
-        if ( $this->language->is_default() ) {
-            return;
-        }
-        if ( $this->is_internal_fetch() ) {
-            return;
-        }
-        if ( wp_doing_ajax() || wp_doing_cron() || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
-            return;
-        }
-
-        $method = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( (string) $_SERVER['REQUEST_METHOD'] ) : 'GET';
-        if ( $method !== 'GET' ) {
-            return;
-        }
-
-        $source_url = $this->language->get_source_url_for_current_request();
-        $response   = wp_remote_get( $source_url, [
-            'timeout'     => 45,
-            'redirection' => 5,
-            'headers'     => [
-                'X-Anchor-Translate-Internal' => '1',
-            ],
-        ] );
-
-        if ( is_wp_error( $response ) ) {
-            return;
-        }
-
-        $status       = (int) wp_remote_retrieve_response_code( $response );
-        $content_type = (string) wp_remote_retrieve_header( $response, 'content-type' );
-        $body         = (string) wp_remote_retrieve_body( $response );
-
-        if ( $body === '' ) {
-            status_header( $status ?: 200 );
-            exit;
-        }
-
-        if ( stripos( $content_type, 'text/html' ) === false && stripos( $body, '<html' ) === false ) {
-            status_header( $status ?: 200 );
-            if ( $content_type ) {
-                header( 'Content-Type: ' . $content_type );
-            }
-            echo $body;
-            exit;
-        }
-
-        $translated = $this->translator->translate_html( $body, $this->language->get_current(), $source_url );
-
-        if ( $translated === false && Anchor_Translate_Budget::exceeded() ) {
-            // Spend guard tripped. Send visitors to the English page for the rest
-            // of the day: they still get content, and a temporary redirect adds
-            // no duplicate URL to the index and — unlike a 404 — gives Google no
-            // reason to drop the translated set while the cap is in force.
-            wp_safe_redirect( $this->language->localize_url( $source_url, $this->language->get_default() ), 302 );
-            exit;
-        }
-
-        if ( $translated === false ) {
-            // Translation failed (no API key, API error, parse failure). Serve a 404
-            // rather than emitting source HTML at the translated URL — that path leads
-            // to duplicate-content indexing with self-canonicalized /es/* pages.
-            status_header( 404 );
-            nocache_headers();
-            global $wp_query;
-            if ( isset( $wp_query ) ) {
-                $wp_query->set_404();
-            }
-            $template = get_404_template();
-            if ( $template ) {
-                include $template;
-            } else {
-                echo '<h1>' . esc_html__( 'Not Found', 'anchor-schema' ) . '</h1>';
-            }
-            exit;
-        }
-
-        status_header( $status ?: 200 );
-        header( 'Content-Type: text/html; charset=' . get_bloginfo( 'charset' ) );
-        echo $translated;
-        exit;
-    }
-
-    private function is_internal_fetch() {
-        return ! empty( $_SERVER['HTTP_X_ANCHOR_TRANSLATE_INTERNAL'] );
+        $this->purger->purge_everything();
     }
 
     public function register_tab( $tabs ) {
@@ -421,7 +237,7 @@ class Anchor_Translate_Module {
         add_settings_section(
             'at_api',
             __( 'Google Cloud Translation API', 'anchor-schema' ),
-            fn() => print '<p>' . esc_html__( 'Anchor Translate fetches the original page server-side, translates the final HTML, and serves a translated version from a language-specific URL.', 'anchor-schema' ) . '</p>',
+            fn() => print '<p>' . esc_html__( 'Each page is translated on the server when it is first visited in a language. Translated sentences are kept, so only new or edited ones are bought again.', 'anchor-schema' ) . '</p>',
             self::PAGE_SLUG
         );
 
@@ -480,7 +296,8 @@ class Anchor_Translate_Module {
     }
 
     public function field_api_status() {
-        $has_key = $this->provider->has_api_key();
+        $options = (array) get_option( Anchor_Schema_Admin::OPTION_KEY, [] );
+        $has_key = '' !== trim( (string) ( $options['google_api_key'] ?? '' ) );
         $status  = $has_key
             ? __( 'Configured in Anchor Tools > General.', 'anchor-schema' )
             : __( 'Missing. Add a Google Cloud API key in Anchor Tools > General.', 'anchor-schema' );
@@ -504,17 +321,18 @@ class Anchor_Translate_Module {
 
         // Spend is metered but was previously invisible here, which is how a
         // runaway cache miss ran for two months before the cloud bill showed it.
-        $spent = Anchor_Translate_Budget::spent_today();
-        $limit = Anchor_Translate_Budget::limit();
-        $warm  = Anchor_Translate_Budget::warm_remaining();
+        $spent = Anchor_Translate_Spend_Ledger::spent_today();
+        $limit = Anchor_Translate_Spend_Ledger::limit();
+        $warm  = Anchor_Translate_Spend_Ledger::warm_remaining();
+        $left  = max( 0, $limit - $spent ) + $warm;
 
         printf(
             '<p><strong>%s</strong> %s</p>',
             esc_html__( 'Characters translated today:', 'anchor-schema' ),
             esc_html( sprintf( '%s / %s (%s)', number_format_i18n( $spent ), number_format_i18n( $limit ),
-                Anchor_Translate_Budget::exceeded()
-                    ? __( 'cap reached — translated URLs redirect to the default language until midnight UTC', 'anchor-schema' )
-                    : sprintf( __( '%s remaining', 'anchor-schema' ), number_format_i18n( Anchor_Translate_Budget::remaining() ) )
+                $left <= 0
+                    ? __( 'cap reached — pages that are not translated yet redirect to the default language until midnight UTC', 'anchor-schema' )
+                    : sprintf( __( '%s remaining', 'anchor-schema' ), number_format_i18n( $left ) )
             ) )
         );
 
@@ -530,7 +348,7 @@ class Anchor_Translate_Module {
             );
         }
 
-        echo '<p class="description">' . esc_html__( 'Google Cloud Translation bills per character, with the first 500,000 per month free across your whole billing account. A correctly cached site translates each phrase once — an edit re-bills only the sentences that changed — so a healthy steady state is close to zero per day. A number that climbs every day means pages are missing cache.', 'anchor-schema' ) . '</p>';
+        echo '<p class="description">' . esc_html__( 'Google Cloud Translation bills per character, with the first 500,000 per month free across your whole billing account. Each phrase is bought once, and an edit re-bills only the sentences that changed, so a healthy steady state is close to zero per day.', 'anchor-schema' ) . '</p>';
     }
 
     public function sanitize_options( $input ) {
@@ -568,7 +386,7 @@ class Anchor_Translate_Module {
 
         <hr />
         <h2><?php esc_html_e( 'Deactivate &amp; Clean Up', 'anchor-schema' ); ?></h2>
-        <p><?php esc_html_e( 'One-click rollback: turns translation off, flushes rewrite rules so /es/ (and other language-prefixed) URLs return 404, deletes all cached translation output, and purges page caches. Safe to run even on sites that never activated translation — useful for clearing residue from earlier plugin versions.', 'anchor-schema' ); ?></p>
+        <p><?php esc_html_e( 'One-click rollback: turns translation off, so /es/ (and other language-prefixed) URLs return 404, deletes all stored translations, and purges page caches. Safe to run even on sites that never activated translation — useful for clearing residue from earlier plugin versions.', 'anchor-schema' ); ?></p>
         <?php
         $cleanup_url = wp_nonce_url(
             add_query_arg( [ 'action' => 'anchor_translate_deactivate_cleanup' ], admin_url( 'admin-post.php' ) ),
@@ -597,7 +415,7 @@ class Anchor_Translate_Module {
             }
         }
 
-        $result = $this->provider->test_connection( $default, $target );
+        $result = ( new Anchor_Translate_Phrase_Buyer() )->test_connection( $default, $target );
         if ( is_wp_error( $result ) ) {
             $status  = 'error';
             $message = $result->get_error_message();
@@ -624,46 +442,6 @@ class Anchor_Translate_Module {
         exit;
     }
 
-    /**
-     * Drop cached translated PAGES, keeping the per-phrase cache.
-     *
-     * This is the right scope for a settings change: exclusions and preserved
-     * phrases alter how a page is assembled, but the Spanish rendering of an
-     * individual sentence is unaffected — so re-rendering is free rather than
-     * re-billed. Use delete_phrase_transients() for the rare cases that must
-     * also discard bought translations.
-     */
-    private function delete_render_transients() {
-        global $wpdb;
-        $like_value   = '_transient_' . self::TRANSIENT_PREFIX . '%';
-        $like_timeout = '_transient_timeout_' . self::TRANSIENT_PREFIX . '%';
-        $wpdb->query(
-            $wpdb->prepare(
-                "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s",
-                $like_value,
-                $like_timeout
-            )
-        );
-    }
-
-    /**
-     * Drop the per-phrase translation cache. Every phrase discarded here has to
-     * be bought again, so this is deliberately NOT called on a settings save —
-     * only on full deactivation cleanup, where leaving thousands of orphaned
-     * rows behind in wp_options would be the worse outcome.
-     */
-    private function delete_phrase_transients() {
-        global $wpdb;
-        $prefix = Anchor_Translate_Google_Provider::CACHE_PREFIX;
-        $wpdb->query(
-            $wpdb->prepare(
-                "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s",
-                '_transient_' . $prefix . '%',
-                '_transient_timeout_' . $prefix . '%'
-            )
-        );
-    }
-
     public function handle_deactivate_cleanup() {
         if ( ! current_user_can( 'manage_options' ) ) {
             wp_die( esc_html__( 'You do not have permission to do that.', 'anchor-schema' ) );
@@ -674,38 +452,24 @@ class Anchor_Translate_Module {
         $opts['enabled'] = false;
         update_option( self::OPTION_KEY, $opts, false );
 
-        delete_option( self::REWRITE_OPTION );
-        flush_rewrite_rules( false );
-        $this->delete_render_transients();
-        $this->delete_phrase_transients();
-        delete_option( Anchor_Translate_Budget::OPTION_KEY );
-        $this->purge_page_caches();
+        // Saving only fires its hook when something changed, so do not rely on it. The spend ledger stays:
+        // clearing it would hand back today's cap.
+        wp_clear_scheduled_hook( Anchor_Translate_Schema::CRON_HOOK );
+        Anchor_Translate_Legacy::remove();
+        Anchor_Translate_Phrase_Store::clear();
+        delete_option( Anchor_Translate_Phrase_Buyer::BREAKER_OPTION );
+        $this->purger->purge_everything();
 
         $url = add_query_arg(
             [
                 'page'                      => 'anchor-schema',
                 'tab'                       => 'translate',
                 'anchor_translate_api_test' => 'success',
-                'anchor_translate_message'  => __( 'Anchor Translate deactivated. Translated URLs now return 404, cached translations cleared. Allow your CDN/page cache a moment to clear; submit URL removals in Search Console if needed.', 'anchor-schema' ),
+                'anchor_translate_message'  => __( 'Anchor Translate deactivated. Translated URLs now return 404, stored translations deleted. Allow your CDN/page cache a moment to clear; submit URL removals in Search Console if needed.', 'anchor-schema' ),
             ],
             admin_url( 'options-general.php' )
         );
         wp_safe_redirect( $url );
         exit;
-    }
-
-    private function maybe_cleanup_legacy() {
-        if ( get_option( 'anchor_translate_global_version' ) === false ) return;
-
-        global $wpdb;
-        $prefix = $wpdb->esc_like( '_transient_at_' );
-        $wpdb->query(
-            $wpdb->prepare(
-                "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s",
-                $prefix . '%',
-                '_transient_timeout_' . $wpdb->esc_like( 'at_' ) . '%'
-            )
-        );
-        delete_option( 'anchor_translate_global_version' );
     }
 }

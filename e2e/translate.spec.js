@@ -1,0 +1,122 @@
+// @ts-check
+const { test, expect } = require('@playwright/test');
+const { acceptConsentBanner } = require('./helpers/consent');
+
+/**
+ * Anchor Translate: translated pages rendered in the same request.
+ *
+ * FIXTURE: bin/e2e-translate-fixtures.php (run by bin/e2e-seed.sh) creates the translate-* pages and installs
+ * an mu-plugin that answers for Google by upper-casing the text. Nothing here can reach the real API.
+ */
+
+// WordPress animates page changes with view transitions, which stall a headless browser mid-click.
+test.use({ contextOptions: { reducedMotion: 'reduce' } });
+
+// Raw requests: no redirect is followed unless a test says so.
+const get = (request, url, options = {}) => request.get(url, { maxRedirects: 0, ...options });
+const googleText = async (request) => JSON.stringify(await (await request.get('/?e2e_google_log=1')).json());
+
+test('a page is translated, its links stay in the language and the English page is untouched', async ({ page, request }) => {
+  const response = await page.goto('/es/translate-basic/');
+  expect(response.status()).toBe(200);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'es');
+  await expect(page.locator('#hello')).toHaveText('CALL TODAY FOR A FREE VISIT');
+  await expect(page.locator('#hello strong')).toHaveText('TODAY');
+  await expect(page.locator('#next')).toHaveAttribute('href', '/es/translate-form/');
+  expect(await googleText(request)).toContain('for a free visit');
+
+  await page.goto('/translate-basic/');
+  await expect(page.locator('#hello')).toHaveText('Call today for a free visit');
+  expect(await page.locator('link[hreflang="es"]').getAttribute('href')).toContain('/es/translate-basic/');
+});
+
+test('the switcher marks the current language and keeps the page', async ({ page }) => {
+  await page.goto('/es/translate-basic/');
+  await acceptConsentBanner(page);
+  await expect(page.locator('.anchor-translate-link.active')).toHaveText('Español');
+  await page.locator('.anchor-translate-link', { hasText: 'English' }).click();
+  await expect(page).toHaveURL(/\/translate-basic\/$/);
+  expect(page.url()).not.toContain('/es/');
+  await expect(page.locator('.anchor-translate-link.active')).toHaveText('English');
+});
+
+test('a form on /es/ saves, says thank you, and the name never goes to Google', async ({ page, request }) => {
+  const name = `Jane Doe ${Date.now()}`;
+  await page.goto('/es/translate-form/');
+  await acceptConsentBanner(page);
+  await page.fill('[name="visitor_name"]', name);
+  await page.locator('form button', { hasText: /send it/i }).click();
+  await expect(page.locator('#thanks')).toHaveText(`Thank you, ${name}`);
+  await expect(page).toHaveURL(/\/es\/translate-form\/$/);
+
+  await page.goto('/translate-form/');
+  await expect(page.locator('#last')).toHaveText(name);
+  expect(await googleText(request)).not.toContain('Jane Doe');
+});
+
+test('a missing page stays a 404', async ({ request }) => {
+  expect((await get(request, '/es/translate-no-such-page/')).status()).toBe(404);
+});
+
+test('an old slug redirects permanently to the new address in the same language', async ({ request }) => {
+  const response = await get(request, '/es/translate-old-name/');
+  expect(response.status()).toBe(301);
+  expect(new URL(response.headers().location).pathname).toBe('/es/translate-new-name/');
+});
+
+test('an off-site redirect goes off-site, unchanged', async ({ request }) => {
+  const response = await get(request, '/es/translate-offsite/');
+  expect(response.status()).toBe(307);
+  expect(response.headers().location).toBe('https://partner.example/landing/?from=us');
+});
+
+test('files, endpoints and shop pages lead to their only address', async ({ request }) => {
+  for (const [from, to] of [
+    ['/es/wp-login.php?x=1', '/wp-login.php?x=1'],
+    ['/es/translate-basic/photo.jpg', '/translate-basic/photo.jpg'],
+    ['/es/cart/', '/cart/'],
+    ['/es/checkout/', '/checkout/'],
+  ]) {
+    const response = await get(request, from);
+    expect(response.status(), from).toBe(302);
+    const target = new URL(response.headers().location, 'http://x');
+    expect(target.pathname + target.search, from).toBe(to);
+    expect(response.headers()['cache-control'], from).toContain('no-cache');
+  }
+});
+
+test('a third-party buffer left open still gives one complete page', async ({ request }) => {
+  const html = await (await get(request, '/es/translate-unclosed/')).text();
+  expect(html.match(/STILL COMPLETE/g)).toHaveLength(1);
+  expect(html).toContain('ADDED BY A PLUGIN');
+  expect(html.match(/<\/html>/g)).toHaveLength(1);
+});
+
+test('a template that exits still gives one complete page', async ({ request }) => {
+  const html = await (await get(request, '/es/translate-exit/')).text();
+  expect(html).toBe('<!DOCTYPE html><html lang="es"><head><title>OWN TEMPLATE</title></head><body><p id="own">PRINTED BY A TEMPLATE THAT EXITS</p></body></html>');
+});
+
+test('a language added in the settings routes at once', async ({ page, request }) => {
+  const settings = '/wp-admin/options-general.php?page=anchor-schema&tab=translate';
+  const languages = page.locator('textarea[name="anchor_translate_options[languages]"]');
+  const save = async (value) => {
+    await page.goto(settings);
+    await languages.fill(value);
+    await Promise.all([page.waitForURL(/settings-updated/), page.locator('#submit').click()]);
+  };
+
+  expect((await get(request, '/fr/translate-basic/')).status()).not.toBe(200);
+  await page.goto('/wp-login.php');
+  await page.fill('#user_login', 'admin');
+  await page.fill('#user_pass', 'password');
+  await Promise.all([page.waitForURL(/wp-admin/), page.click('#wp-submit')]);
+  try {
+    await save('en:English\nes:Español\nfr:Français');
+    const response = await get(request, '/fr/translate-basic/');
+    expect(response.status()).toBe(200);
+    expect(await response.text()).toContain('<html lang="fr"');
+  } finally {
+    await save('en:English\nes:Español');
+  }
+});

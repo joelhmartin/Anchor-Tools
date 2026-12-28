@@ -166,8 +166,8 @@ class Anchor_Compliance_Module {
 			// final HTML including optimize's <picture>/img rewrites, and any
 			// tracking markup optimize touches still gets consent-gated.
 			// Previously both hooked priority 1 and the nesting depended on
-			// module-registry registration order. anchor-translate also hooks
-			// priority 0 but starts no buffer, so ordering against it is moot.
+			// module-registry registration order. anchor-translate's buffer
+			// opens at plugins_loaded, so it is always outside this one.
 			add_action( 'template_redirect', [ $this->blocker, 'maybe_start_buffer' ], 0 );
 
 			add_action( 'wp_enqueue_scripts', [ $this->banner, 'enqueue' ] );

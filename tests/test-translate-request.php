@@ -67,12 +67,6 @@ class Test_Translate_Request extends Anchor_Translate_TestCase {
 		$this->assertSame( 'es', $language->get_current() );
 	}
 
-	public function test_current_language_still_honours_the_query_var() {
-		$this->go_to( home_url( '/' ) );
-		set_query_var( Anchor_Translate_Language::QUERY_VAR_LANG, 'es' );
-		$this->assertSame( 'es', $this->language()->get_current() );
-	}
-
 	public function test_boot_sets_language_without_rewrite_rules() {
 		$this->set_permalink_structure( '/%postname%/' );
 		$page = self::factory()->post->create( [ 'post_type' => 'page', 'post_name' => 'about' ] );
@@ -131,10 +125,46 @@ class Test_Translate_Request extends Anchor_Translate_TestCase {
 
 	public function test_stub_google_translates_and_records_requests() {
 		$this->stub_google( 'strtoupper' );
-		$provider = new Anchor_Translate_Google_Provider();
+		$this->use_real_tables();
+		$bought = ( new Anchor_Translate_Phrase_Buyer( 'en' ) )->translate( [ Anchor_Translate_Segment::encode( 'hello', [] ) ], 'es', false );
 
-		$this->assertSame( [ 'HELLO' ], $provider->translate_texts( [ 'hello' ], 'es', 'en' ) );
+		$this->assertSame( [ 'HELLO' ], $bought['found'] );
 		$this->assertCount( 1, $this->google_calls() );
 		$this->assertSame( [ 'hello' ], $this->google_calls()[0]['q'] );
+	}
+
+	public function misplaced(): array {
+		return [
+			[ '/es/wp-login.php?a=b', '/', '/wp-login.php?a=b' ],
+			[ '/es/wp-json/wp/v2/posts', '/', '/wp-json/wp/v2/posts' ],
+			[ '/es/wp-admin/', '/', '/wp-admin/' ],
+			[ '/es/xmlrpc.php', '/', '/xmlrpc.php' ],
+			[ '/es/about/photo.JPG?x=1', '/', '/about/photo.JPG?x=1' ],
+			[ '/es//evil.example/x.pdf', '/', '/evil.example/x.pdf' ],
+			[ '/site/es/docs/form.docx', '/site/', '/site/docs/form.docx' ],
+			[ '/es/style.css', '/', '/style.css' ],
+			[ '/es/about/', '/', null ],
+			[ '/es/wp-tips/', '/', null ],
+			[ '/es/page.html', '/', null ],
+			[ '/es/old.htm', '/', null ],
+			[ '/es/old.php', '/', null ],
+			[ '/es/about/?file=a.pdf', '/', null ],
+			[ '/about/photo.jpg', '/', null ],
+			[ '/fr/photo.jpg', '/', null ],
+		];
+	}
+
+	/** @dataProvider misplaced */
+	public function test_endpoints_and_files_lose_the_prefix( string $uri, string $home, ?string $expected ) {
+		$this->assertSame( $expected, Anchor_Translate_Request::misplaced( $uri, $home, [ 'es' ] ) );
+	}
+
+	public function test_restore_puts_back_what_arrived() {
+		$_SERVER['REQUEST_URI'] = '/es/about/?a=1';
+		$_SERVER['PATH_INFO']   = '/es/about/';
+		$this->assertTrue( Anchor_Translate_Request::boot( new Anchor_Translate_Language( [ 'default_language' => 'en', 'languages' => "en:English\nes:Español" ] ) ) );
+		$this->assertSame( [ '/about/?a=1', '/about/' ], [ $_SERVER['REQUEST_URI'], $_SERVER['PATH_INFO'] ] );
+		Anchor_Translate_Request::restore();
+		$this->assertSame( [ '/es/about/?a=1', '/es/about/' ], [ $_SERVER['REQUEST_URI'], $_SERVER['PATH_INFO'] ] );
 	}
 }

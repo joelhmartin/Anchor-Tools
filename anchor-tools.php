@@ -326,7 +326,7 @@ if ( ! function_exists( 'anchor_tools_get_available_modules' ) ) {
             ],
             'translate' => [
                 'label'       => __( 'Anchor Translate', 'anchor-schema' ),
-                'description' => __( 'Client-side translation using Google Cloud Translation API with cookie-based language persistence.', 'anchor-schema' ),
+                'description' => __( 'Every page in more languages at its own address (/es/about/), translated on the server with the Google Cloud Translation API and kept up to date with the English page.', 'anchor-schema' ),
                 'path'        => ANCHOR_TOOLS_PLUGIN_DIR . 'anchor-translate/anchor-translate.php',
                 'class'       => 'Anchor_Translate_Module',
             ],
@@ -519,6 +519,29 @@ if ( ! function_exists( 'anchor_tools_library_clear_events' ) ) {
 
     add_action( 'update_option_' . Anchor_Schema_Admin::OPTION_KEY, 'anchor_tools_library_maybe_clear_events', 10, 2 );
     register_deactivation_hook( ANCHOR_TOOLS_PLUGIN_FILE, 'anchor_tools_library_clear_events' );
+}
+
+/**
+ * Translate: unschedule the daily phrase clean-up when the module is switched off (literal hook name, so no module
+ * code is needed while it is off) and on plugin deactivation. The module re-schedules it on the next load once on.
+ */
+if ( ! function_exists( 'anchor_tools_translate_clear_prune' ) ) {
+    function anchor_tools_translate_clear_prune() {
+        wp_clear_scheduled_hook( 'anchor_translate_prune_phrases' );
+    }
+
+    /**
+     * @param mixed $old_value Previous settings.
+     * @param mixed $value     New settings.
+     */
+    function anchor_tools_translate_maybe_clear_prune( $old_value, $value ) {
+        if ( ! empty( $old_value['modules']['translate'] ) && empty( $value['modules']['translate'] ) ) {
+            anchor_tools_translate_clear_prune();
+        }
+    }
+
+    add_action( 'update_option_' . Anchor_Schema_Admin::OPTION_KEY, 'anchor_tools_translate_maybe_clear_prune', 10, 2 );
+    register_deactivation_hook( ANCHOR_TOOLS_PLUGIN_FILE, 'anchor_tools_translate_clear_prune' );
 }
 
 /**

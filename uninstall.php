@@ -154,7 +154,7 @@ if ( get_option( 'anchor_announcements_delete_data_on_uninstall' ) ) {
  * -- Anchor Translate -----------------------------------------------------
  * Machine translations of public copy and a character tally: both can be rebuilt, so nothing is kept.
  * Mirrors anchor-translate/includes/class-schema.php (tables, DB option, cron) and
- * anchor-translate.php (OPTION_KEY, REWRITE_OPTION).
+ * anchor-translate.php (OPTION_KEY), plus the breaker, clean-up marker and older leftovers.
  */
 $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}anchor_translate_phrases" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}anchor_translate_ledger" );  // phpcs:ignore WordPress.DB.DirectDatabaseQuery
@@ -162,6 +162,8 @@ $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}anchor_translate_ledger" );  
 delete_option( 'anchor_translate_options' );
 delete_option( 'anchor_translate_db_version' );
 delete_option( 'anchor_translate_budget' );
+delete_option( 'anchor_translate_breaker' );
+delete_option( 'anchor_translate_legacy_removed' );
 delete_option( 'anchor_translate_rewrite_version' );
 delete_option( 'anchor_translate_global_version' );
 

@@ -988,4 +988,10 @@ ANCHOR_E2E_SEED_JSON_PATH="${PLUGIN_DIR}/e2e/.seed.json" ANCHOR_E2E_LIB_PAGE_ID=
 rm -f "${LIB_PHP}"
 log "Library fixture ready: page #${LIB_PAGE_ID}."
 
+# ---------------------------------------------------------------------------
+# Translate fixtures (translate.spec.js): pages, the module, and an mu-plugin
+# that stands in for Google so no test can reach the real, billed API.
+# ---------------------------------------------------------------------------
+wp eval-file "${PLUGIN_DIR}/bin/e2e-translate-fixtures.php"
+
 log "Seed complete."

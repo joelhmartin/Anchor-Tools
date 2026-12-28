@@ -9,20 +9,14 @@ require_once __DIR__ . '/class-request.php';
 
 class Anchor_Translate_Language {
 
-    const QUERY_VAR_LANG = 'anchor_translate_lang';
-    const QUERY_VAR_PATH = 'anchor_translate_path';
-
     /**
      * Query parameters that carry attribution only and never change what the
-     * page renders. These are stripped from the fetched source URL, the render
-     * cache key, the canonical, the hreflang set and rewritten internal links.
+     * page renders. They are left out of the canonical, the hreflang set
+     * and rewritten internal links, so one ad campaign cannot put hundreds of
+     * duplicate /es/?utm_* URLs into the index.
      *
-     * Why this matters: every distinct permutation used to mint its own render
-     * cache entry AND its own self-canonicalising indexable URL. A single ad
-     * campaign could therefore bill hundreds of full-page translations of one
-     * unchanged page and spray duplicate /es/?utm_* URLs into the index.
-     * Params NOT on this list (s, p, page, paged, filters…) are preserved,
-     * because those do change the rendered output and must stay cache-distinct.
+     * Any other parameter (s, p, filters…) may change what the page says, so a
+     * request that carries one never sends text to Google (Response::cache_only()).
      */
     const TRACKING_PARAMS = [
         'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content',
@@ -80,17 +74,7 @@ class Anchor_Translate_Language {
     }
 
     public function get_current() {
-        if ( $this->current !== null ) {
-            return $this->current;
-        }
-
-        // Legacy rewrite-rule routing.
-        $code = get_query_var( self::QUERY_VAR_LANG );
-        if ( $code && $this->is_enabled( $code ) ) {
-            return $code;
-        }
-
-        return $this->get_default();
+        return $this->current ?? $this->get_default();
     }
 
     public function get_default() {
@@ -134,15 +118,6 @@ class Anchor_Translate_Language {
     }
 
     public function get_request_path() {
-        $path = get_query_var( self::QUERY_VAR_PATH );
-        if ( $path !== '' && $path !== null ) {
-            return trim( (string) $path, '/' );
-        }
-
-        if ( get_query_var( self::QUERY_VAR_LANG ) ) {
-            return '';
-        }
-
         $request = '';
         if ( isset( $GLOBALS['wp']->request ) ) {
             $request = (string) $GLOBALS['wp']->request;
@@ -158,20 +133,10 @@ class Anchor_Translate_Language {
         } else {
             $url = home_url( $path ? '/' . $path . '/' : '/' );
         }
-        $qs   = isset( $_SERVER['QUERY_STRING'] ) ? (string) $_SERVER['QUERY_STRING'] : '';
+        // Not QUERY_STRING: some servers add the path to it.
+        $qs = (string) wp_parse_url( Anchor_Translate_Request::url(), PHP_URL_QUERY );
 
-        if ( $qs ) {
-            parse_str( $qs, $params );
-            unset( $params[ self::QUERY_VAR_LANG ], $params[ self::QUERY_VAR_PATH ] );
-            foreach ( self::TRACKING_PARAMS as $drop ) {
-                unset( $params[ $drop ] );
-            }
-            if ( ! empty( $params ) ) {
-                $url = add_query_arg( $params, $url );
-            }
-        }
-
-        return $url;
+        return '' === $qs ? $url : $url . self::without_tracking( '?' . $qs );
     }
 
     /**
@@ -226,9 +191,10 @@ class Anchor_Translate_Language {
      *
      * Anything that is not a page of this site comes back exactly as given: other schemes and hosts, paths
      * outside WordPress, WordPress's own endpoints, files, template placeholders. Query and fragment bytes are
-     * kept, apart from tracking args.
+     * kept, apart from tracking args. $exact is for redirects and cache purges: the trailing slash and the
+     * tracking args stay as given too (a redirect that only changes the slash would otherwise loop).
      */
-    public function localize_url( $url, $lang, $base = '' ) {
+    public function localize_url( $url, $lang, $base = '', $exact = false ) {
         $lang = sanitize_text_field( (string) $lang );
         $link = trim( (string) $url, " \t\n\r\f" );
         if ( ! $this->is_enabled( $lang ) || '' === $link || false !== strpos( '#[$<', $link[0] )
@@ -251,7 +217,7 @@ class Anchor_Translate_Language {
             return $url;
         }
         // A query on the current page keeps that page's path exactly.
-        $as_is = null === $target['authority'] && '' === $target['path'];
+        $as_is = $exact || ( null === $target['authority'] && '' === $target['path'] );
         $path  = $this->prefix_path( $path, $lang, rtrim( $home['path'] ?? '', '/' ) . '/', $as_is );
         if ( null === $path ) {
             return $url;
@@ -260,7 +226,7 @@ class Anchor_Translate_Language {
         $origin = '' === (string) $base || $elsewhere
             ? $home['scheme'] . '://' . $home['host'] . ( isset( $home['port'] ) ? ':' . $home['port'] : '' )
             : '';
-        return $origin . $path . self::without_tracking( $target['query'] ) . $target['fragment'];
+        return $origin . $path . ( $exact ? $target['query'] : self::without_tracking( $target['query'] ) ) . $target['fragment'];
     }
 
     /** @return array{scheme:string, authority:?string, path:string, query:string, fragment:string} */

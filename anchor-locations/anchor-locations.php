@@ -910,7 +910,7 @@ class Module {
         $this->assets_enqueued = true;
         $dir = ANCHOR_TOOLS_PLUGIN_DIR . 'anchor-locations/assets/';
         \wp_enqueue_style( 'anchor-locations', \Anchor_Asset_Loader::url( 'anchor-locations/assets/frontend.css' ), [], (string) \filemtime( $dir . 'frontend.css' ) );
-        $deps = [];
+        $deps = [ \Anchor_Asset_Loader::maps_ready() ];
         $key = $this->get_google_api_key();
         if ( $key ) {
             \wp_enqueue_script( 'anchor-locations-gmaps', 'https://maps.googleapis.com/maps/api/js?key=' . \rawurlencode( $key ) . '&libraries=marker', [], null, true );

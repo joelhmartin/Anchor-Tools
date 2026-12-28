@@ -640,8 +640,8 @@
 
   function wireClose(modal){
     modal.addEventListener('click', function(e){
-      var t = e.target;
-      if(t && t.hasAttribute('data-close')){
+      // The click usually lands on the icon inside the button.
+      if(e.target.closest('[data-close]')){
         closeModal(modal);
       }
     });

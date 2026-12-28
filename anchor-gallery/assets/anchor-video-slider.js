@@ -149,7 +149,7 @@
     modal.addEventListener('click', function(e) {
       if (e.target.closest('[data-prev]')) { renderLightboxItem(lbState.index - 1); return; }
       if (e.target.closest('[data-next]')) { renderLightboxItem(lbState.index + 1); return; }
-      if (e.target.hasAttribute('data-close')) closeLightbox();
+      if (e.target.closest('[data-close]')) closeLightbox();
     });
 
     // Mirrors the carousel track's proven gesture handling (40px threshold,
@@ -331,7 +331,7 @@
     theaterEl = theater;
 
     theater.addEventListener('click', function(e) {
-      if (e.target.hasAttribute('data-close')) {
+      if (e.target.closest('[data-close]')) {
         closeTheater();
       }
     });
@@ -401,7 +401,7 @@
 
     backdrop.addEventListener('click', closeSidePanel);
     panel.addEventListener('click', function(e) {
-      if (e.target.hasAttribute('data-close')) {
+      if (e.target.closest('[data-close]')) {
         closeSidePanel();
       }
     });
@@ -1419,7 +1419,7 @@
     document.body.appendChild(modal);
 
     modal.addEventListener('click', function(e) {
-      if (e.target.hasAttribute('data-close')) {
+      if (e.target.closest('[data-close]')) {
         var frame = modal.querySelector('[data-frame]');
         if (frame) frame.innerHTML = '';
         modal.hidden = true;

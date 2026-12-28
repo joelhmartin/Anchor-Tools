@@ -15,6 +15,9 @@ class Anchor_Translate_Admin_Actions {
     const CLEANUP = 'anchor_translate_deactivate_cleanup';
     const REFILL  = 'anchor_translate_refill';
 
+    /** Length of the phrase test_connection() buys. */
+    const TEST_CHARACTERS = 11;
+
     /** Transient prefix, followed by the user ID. */
     const NOTICE = 'anchor_translate_notice_';
 
@@ -94,6 +97,10 @@ class Anchor_Translate_Admin_Actions {
     /** Google's answer in words staff can act on. The key is already removed from the error. */
     private static function explain( WP_Error $error ): string {
         if ( 'anchor_translate_budget' === $error->get_error_code() ) {
+            // Refused with room to spare: the ledger could not be written.
+            if ( Anchor_Translate_Spend_Ledger::has_room( self::TEST_CHARACTERS ) ) {
+                return __( 'The test was not run because the spending record could not be written. Ask your developer or host to check the database.', 'anchor-schema' );
+            }
             /* translators: %s: date and time */
             return sprintf( __( 'The daily character limit is used up, so the test was not run. It resets at %s.', 'anchor-schema' ), Anchor_Translate_Status_Panel::daily_reset() );
         }
@@ -160,7 +167,8 @@ class Anchor_Translate_Admin_Actions {
     }
 
     private function authorise( string $action ): void {
-        if ( ! current_user_can( 'manage_options' ) ) {
+        // admin-post.php also answers GET, and no link may act.
+        if ( 'POST' !== strtoupper( (string) ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) || ! current_user_can( 'manage_options' ) ) {
             wp_die( esc_html__( 'You do not have permission to do that.', 'anchor-schema' ) );
         }
         check_admin_referer( $action );

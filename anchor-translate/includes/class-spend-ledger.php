@@ -6,7 +6,8 @@
  * simultaneous requests cannot together exceed a limit. Never read a balance and then write it.
  *
  * Ledger rows: a 'Y-m-d' bucket (UTC) holds characters SPENT that day; the 'warm' bucket holds the characters
- * LEFT in the one-time pool used to translate a whole site the first time.
+ * LEFT in the one-time pool used to translate a whole site the first time, and a 'wYmd' bucket holds what was
+ * bought FROM that pool that day, moved in the same statement as the pool itself.
  */
 
 if ( ! defined( 'ABSPATH' ) ) exit;
@@ -49,7 +50,13 @@ class Anchor_Translate_Spend_Ledger {
             }
         }
 
-        if ( 1 === self::write( "UPDATE {$table} SET chars = chars - %d WHERE bucket = %s AND chars >= %d", [ $chars, self::WARM, $chars ] ) ) {
+        $counter = self::pool_bucket();
+        self::write( "INSERT IGNORE INTO {$table} (bucket, chars) VALUES (%s, 0)", [ $counter ] );
+        // Two rows changed: taken from the pool and counted, or neither.
+        if ( 2 === self::write(
+            "UPDATE {$table} pool, {$table} counter SET pool.chars = pool.chars - %d, counter.chars = counter.chars + %d WHERE pool.bucket = %s AND counter.bucket = %s AND pool.chars >= %d",
+            [ $chars, $chars, self::WARM, $counter, $chars ]
+        ) ) {
             return self::WARM;
         }
 
@@ -71,7 +78,13 @@ class Anchor_Translate_Spend_Ledger {
 
         $table = Anchor_Translate_Schema::ledger_table();
         if ( self::WARM === $bucket ) {
-            self::write( "UPDATE {$table} SET chars = LEAST(chars + %d, GREATEST(chars, %d)) WHERE bucket = %s", [ $chars, self::allowance(), self::WARM ] );
+            // A refund follows its reservation within seconds, so today's counter is the one it was added to.
+            $counter = self::pool_bucket();
+            self::write( "INSERT IGNORE INTO {$table} (bucket, chars) VALUES (%s, 0)", [ $counter ] );
+            self::write(
+                "UPDATE {$table} pool, {$table} counter SET pool.chars = LEAST(pool.chars + %d, GREATEST(pool.chars, %d)), counter.chars = IF(counter.chars > %d, counter.chars - %d, 0) WHERE pool.bucket = %s AND counter.bucket = %s",
+                [ $chars, self::allowance(), $chars, $chars, self::WARM, $counter ]
+            );
             return;
         }
         // IF() rather than GREATEST(chars - n, 0): the column is unsigned, so the subtraction itself errors.
@@ -84,6 +97,20 @@ class Anchor_Translate_Spend_Ledger {
 
     public static function warm_remaining(): int {
         return self::balance( self::WARM );
+    }
+
+    /** Characters bought from the pool today. spent_today() counts only what the daily limit paid for. */
+    public static function pool_spent_today(): int {
+        return self::balance( self::pool_bucket() );
+    }
+
+    /** Whether the balances, as read now, could take this many characters. */
+    public static function has_room( int $chars ): bool {
+        return $chars <= max( self::limit() - self::spent_today(), self::warm_remaining() );
+    }
+
+    private static function pool_bucket(): string {
+        return 'w' . gmdate( 'Ymd' ); // Fits the column.
     }
 
     /**

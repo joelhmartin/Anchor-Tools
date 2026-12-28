@@ -235,7 +235,8 @@ class Anchor_Translate_Seo {
         return self::without_block( $translated );
     }
 
-    private static function without_block( string $html ): string {
+    /** The page without our hreflang block. A string operation: safe on a page too large to parse. */
+    public static function without_block( string $html ): string {
         $block = '#' . preg_quote( self::OPEN, '#' ) . '.*?' . preg_quote( self::CLOSE, '#' ) . '#s';
         return preg_replace( $block, '', $html ) ?? $html;
     }

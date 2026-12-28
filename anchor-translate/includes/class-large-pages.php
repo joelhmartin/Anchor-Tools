@@ -9,37 +9,36 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 
 class Anchor_Translate_Large_Pages {
 
+    /** [ 'day' => UTC day, 'written' => paths written that day, 'paths' => the latest few, newest first ] */
     const OPTION = 'anchor_translate_large_pages';
     const KEEP   = 5;
+    /** However many large pages there are, no more writes than this from visitors in a day. */
+    const WRITES_A_DAY = 20;
 
     /** Never call this for a visit that may be about one visitor. */
     public static function note( string $url ): void {
-        $path = substr( (string) wp_parse_url( $url, PHP_URL_PATH ), 0, 200 );
-        $list = self::all();
-        $day  = gmdate( 'Y-m-d' );
-        if ( '' === $path || ( $list[ $path ] ?? '' ) === $day ) {
+        $path    = substr( (string) wp_parse_url( $url, PHP_URL_PATH ), 0, 200 );
+        $state   = self::state();
+        $day     = gmdate( 'Y-m-d' );
+        $written = $state['day'] === $day ? $state['written'] : [];
+        if ( '' === $path || count( $written ) >= self::WRITES_A_DAY || in_array( $path, $written, true ) ) {
             return;
         }
-        // A full list of today's pages is left alone, so that many large pages cannot mean a write on every view.
-        if ( ! isset( $list[ $path ] ) && count( $list ) >= self::KEEP && min( $list ) === $day ) {
-            return;
-        }
-        unset( $list[ $path ] );
-        $list = array_slice( [ $path => $day ] + $list, 0, self::KEEP, true );
-        update_option( self::OPTION, $list, false );
+        $written[] = $path;
+        $paths     = array_slice( array_values( array_unique( array_merge( [ $path ], $state['paths'] ) ) ), 0, self::KEEP );
+        update_option( self::OPTION, [ 'day' => $day, 'written' => $written, 'paths' => $paths ], false );
     }
 
     /** @return string[] Newest first. */
     public static function paths(): array {
-        return array_map( 'strval', array_keys( self::all() ) );
+        return self::state()['paths'];
     }
 
     public static function clear(): void {
         delete_option( self::OPTION );
     }
 
-    /** @return array path => day last seen */
-    private static function all(): array {
-        return (array) get_option( self::OPTION, [] );
+    private static function state(): array {
+        return array_merge( [ 'day' => '', 'written' => [], 'paths' => [] ], (array) get_option( self::OPTION, [] ) );
     }
 }

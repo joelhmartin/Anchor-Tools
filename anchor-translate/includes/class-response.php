@@ -36,7 +36,7 @@ class Anchor_Translate_Response {
     private $level  = 0;
     /** @var bool Too much output to be a page we can translate: it goes straight on. */
     private $passing = false;
-    /** @var bool What is going straight on is a page, not a download. */
+    /** @var bool What is going straight on is a page to list as too large. */
     private $oversize = false;
 
     /** Create after Anchor_Translate_Request::boot(). */
@@ -66,7 +66,7 @@ class Anchor_Translate_Response {
             }
         }
         if ( ! $this->open || $this->passing ) {
-            if ( $this->oversize && ! $this->cache_only() ) {
+            if ( $this->oversize ) {
                 Anchor_Translate_Large_Pages::note( Anchor_Translate_Request::url() );
             }
             Anchor_Translate_Request::restore();
@@ -101,17 +101,31 @@ class Anchor_Translate_Response {
         }
         if ( $this->passing || ! ( $phase & PHP_OUTPUT_HANDLER_FINAL ) ) {
             // A long download, or a page far too large to translate. Keep nothing in memory.
-            if ( ! $this->passing && ! headers_sent() && $this->is_html() ) {
-                self::prevent_caching();
-            }
             if ( ! $this->passing ) {
-                $this->oversize = $this->is_page( (int) ( http_response_code() ?: 200 ), $this->content_type(), $html );
+                $html = $this->first_of_too_much( $html );
             }
             $this->passing = true;
-            return $html;
+            return Anchor_Translate_Missing_Notice::fill( $html, 0 );
         }
         $this->personal = true;
         return $this->output( $html, true, false );
+    }
+
+    /**
+     * The start of output too large to collect, head included. If it is a page it is an English fallback like any
+     * other: uncached, and offering no translated addresses.
+     */
+    private function first_of_too_much( string $html ): string {
+        $status = (int) ( http_response_code() ?: 200 );
+        $page   = $this->is_page( $status, $this->content_type(), $html );
+        // Judged before our own no-cache headers, which would make any page look private. As in decide(), an
+        // error page or a personal one is not one to list.
+        $this->oversize = $page && $status < 400 && ! $this->cache_only();
+        if ( ! headers_sent() && $this->is_html() ) {
+            header_remove( 'Content-Length' );
+            self::prevent_caching();
+        }
+        return $page ? Anchor_Translate_Seo::without_block( $html ) : $html;
     }
 
     /**

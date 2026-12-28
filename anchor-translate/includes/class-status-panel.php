@@ -52,7 +52,7 @@ class Anchor_Translate_Status_Panel {
     }
 
     public static function refill_cost(): string {
-        return '$' . number_format_i18n( Anchor_Translate_Spend_Ledger::allowance() * self::PRICE_PER_MILLION / 1000000, 2 );
+        return self::cost( Anchor_Translate_Spend_Ledger::allowance() );
     }
 
     private function problems( bool $on, bool $ready ): void {
@@ -79,15 +79,32 @@ class Anchor_Translate_Status_Panel {
         printf( '<tr><th scope="row">%s</th><td>%s</td></tr>', esc_html( $label ), esc_html( $value ) );
     }
 
+    /** What this many characters cost at Google's list price. */
+    public static function cost( int $chars ): string {
+        return '$' . number_format_i18n( $chars * self::PRICE_PER_MILLION / 1000000, 2 );
+    }
+
     private function spending(): void {
         $spent = Anchor_Translate_Spend_Ledger::spent_today();
+        $pool  = Anchor_Translate_Spend_Ledger::pool_spent_today();
         $limit = Anchor_Translate_Spend_Ledger::limit();
         $warm  = Anchor_Translate_Spend_Ledger::warm_remaining();
 
-        /* translators: 1: characters spent, 2: daily limit */
-        $today = sprintf( __( '%1$s of %2$s characters', 'anchor-schema' ), number_format_i18n( $spent ), number_format_i18n( $limit ) );
-        if ( $spent >= $limit && $warm <= 0 ) {
+        $today = sprintf(
+            /* translators: 1: characters bought, 2: price, 3: bought under the daily limit, 4: the limit, 5: bought from the allowance */
+            __( '%1$s characters, about %2$s at list price (%3$s of %4$s under the daily limit, %5$s from the first-run allowance)', 'anchor-schema' ),
+            number_format_i18n( $spent + $pool ),
+            self::cost( $spent + $pool ),
+            number_format_i18n( $spent ),
+            number_format_i18n( $limit ),
+            number_format_i18n( $pool )
+        );
+        // A batch that does not fit is refused, so buying can stop with a little still showing.
+        $room = max( $limit - $spent, $warm );
+        if ( $room <= 0 ) {
             $today .= '. ' . __( 'The limit is used up: pages not yet translated show the original language until it resets.', 'anchor-schema' );
+        } elseif ( $room < 0.05 * $limit ) {
+            $today .= '. ' . __( 'The limit is nearly used up: some pages may show the original language until it resets.', 'anchor-schema' );
         }
         self::row( __( 'Bought today', 'anchor-schema' ), $today );
         self::row( __( 'Daily limit resets', 'anchor-schema' ), self::daily_reset() );

@@ -79,6 +79,28 @@ class Test_Translate_Survival extends Anchor_Translate_TestCase {
 		$this->assertSame( [ '/huge/', '/large/' ], $listed );
 	}
 
+	public function test_a_page_too_big_to_collect_is_sent_in_english_without_hreflang() {
+		global $wpdb;
+		delete_option( Anchor_Translate_Large_Pages::OPTION );
+		$wpdb->query( 'COMMIT' );
+
+		foreach ( [ '/enormous/' => 200, '/enormous-missing/' => 404 ] as $path => $expected ) {
+			[ $status, $headers, $body ] = $this->get( '/es' . $path );
+			$this->assertSame( $expected, $status );
+			$this->assertStringContainsString( 'no-cache', $headers, $path );
+			$this->assertStringNotContainsString( 'hreflang', $body, $path );
+			$english = $this->get( $path )[2];
+			$block   = strpos( $english, '<!-- /anchor-translate:hreflang -->' ) + 36 - strpos( $english, '<!-- anchor-translate:hreflang -->' );
+			$this->assertSame( strlen( $english ) - $block, strlen( $body ), 'Nothing else is lost' );
+		}
+
+		wp_cache_flush(); // The server wrote it.
+		$listed = Anchor_Translate_Large_Pages::paths();
+		delete_option( Anchor_Translate_Large_Pages::OPTION );
+		$wpdb->query( 'COMMIT' );
+		$this->assertSame( [ '/enormous/' ], $listed );
+	}
+
 	public function test_a_page_that_needs_more_than_expected_is_sent_in_english() {
 		$this->assert_english( '/grows/' );
 	}

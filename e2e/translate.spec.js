@@ -148,6 +148,12 @@ test('a language added in the settings routes at once', async ({ page, request }
   }
 });
 
+const switchOn = async (page) => {
+  await page.goto(settings);
+  await page.check('input[name="anchor_translate_options[enabled]"]');
+  await Promise.all([page.waitForURL(/settings-updated/), page.locator('#submit').click()]);
+};
+
 test('saving a bad language line names it and keeps the good ones', async ({ page }) => {
   await logIn(page);
   await page.goto(settings);
@@ -180,13 +186,52 @@ test('deactivating takes two clicks, and the first one wears off', async ({ page
     expect((await get(request, '/es/translate-basic/')).status()).toBe(200);
 
     await button.click();
+    await page.waitForTimeout(700); // Sooner than this is a double-click.
     await button.click();
     await expect(page.locator('.at-result.notice-success')).toContainText('Translation is off');
     await expect(page.locator('input[name="anchor_translate_options[enabled]"]')).not.toBeChecked();
   } finally {
+    await switchOn(page);
+  }
+});
+
+for (const [what, gesture] of [
+  ['a double-click', async (page, button) => button.dblclick()],
+  ['two quick clicks', async (page, button) => { await button.click(); await button.click(); }],
+  ['a held-down Enter key', async (page, button) => {
+    await button.focus();
+    await page.keyboard.down('Enter');
+    await page.waitForTimeout(700);
+    await page.keyboard.down('Enter'); // A second "down" without "up" is auto-repeat.
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+  }],
+]) {
+  test(`${what} only arms the button`, async ({ page }) => {
+    await logIn(page);
     await page.goto(settings);
-    await page.check('input[name="anchor_translate_options[enabled]"]');
-    await Promise.all([page.waitForURL(/settings-updated/), page.locator('#submit').click()]);
+    let posted = false;
+    page.on('request', (sent) => { posted = posted || sent.url().includes('admin-post.php'); });
+    const button = page.locator('.at-action button', { hasText: /deactivate/i });
+    await gesture(page, button);
+    await page.waitForTimeout(1000);
+    expect(posted).toBe(false);
+    await expect(button).toHaveText('Click again to deactivate');
+  });
+}
+
+test('Enter arms and Space confirms', async ({ page }) => {
+  await logIn(page);
+  await page.goto(settings);
+  const button = page.locator('.at-action button', { hasText: /deactivate/i });
+  try {
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(700);
+    await page.keyboard.press('Space');
+    await expect(page.locator('.at-result.notice-success')).toContainText('Translation is off');
+  } finally {
+    await switchOn(page);
   }
 });
 

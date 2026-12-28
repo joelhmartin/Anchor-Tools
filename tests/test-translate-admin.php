@@ -108,11 +108,31 @@ class Test_Translate_Admin extends Anchor_Translate_TestCase {
 
 	public function test_each_unusable_line_is_named_and_the_good_ones_are_kept() {
 		$saved = $this->save( [ 'languages' => "en:English\n!!:Bad\nfr\nde:\nes:Español\nes:Again\n\n  pt-BR : Português " ] );
-		$this->assertSame( "en:English\nes:Español\npt-BR:Português", $saved['languages'] );
+		$this->assertSame( "en:English\nfr:FR\nde:DE\nes:Español\npt-BR:Português", $saved['languages'] );
 		$errors = $this->messages( 'error' );
-		foreach ( [ '“!!:Bad”', 'not a language code', '“fr”', '“de:”', 'no name', '“es:Again”', 'already in the list' ] as $part ) {
+		foreach ( [ '“!!:Bad”', 'not a language code', '“es:Again”', 'already in the list' ] as $part ) {
 			$this->assertStringContainsString( $part, $errors );
 		}
+		$this->assertStringContainsString( '“fr” had no name, so it was saved as “fr:FR”', $this->messages( 'warning' ) );
+		$this->assertStringContainsString( '“de:DE”', $this->messages( 'warning' ) );
+	}
+
+	public function test_lines_the_site_already_serves_keep_their_address() {
+		$stored = "en:English\nES:Español\nzh_CN:中文\nde";
+		update_option( self::OPTION, [ 'languages' => $stored ] + self::OPTIONS, false );
+		$saved = $this->save( [ 'languages' => $stored ] );
+		$this->assertSame( "en:English\nES:Español\nzh_CN:中文\nde:DE", $saved['languages'] );
+		$this->assertSame( '', $this->messages( 'error' ) );
+		$this->assertStringContainsString( 'not a language code', $this->save( [ 'languages' => "$stored\nFR:Français" ] ) ? $this->messages( 'error' ) : '' );
+	}
+
+	public function test_clean_up_does_not_rewrite_the_language_list() {
+		$stored = "en:English\nes\n!!:Odd";
+		update_option( self::OPTION, [ 'languages' => $stored ] + self::OPTIONS, false );
+		$this->admin()->register_settings(); // As on admin-post.php: every write is sanitised.
+		$this->act( 'deactivate_cleanup', 'anchor_translate_deactivate_cleanup', [ 'confirmed' => '1' ] );
+		unregister_setting( 'anchor_translate_group', self::OPTION );
+		$this->assertSame( [ false, $stored ], [ get_option( self::OPTION )['enabled'], get_option( self::OPTION )['languages'] ] );
 	}
 
 	public function test_a_list_with_nothing_usable_never_replaces_a_working_one() {
@@ -176,18 +196,50 @@ class Test_Translate_Admin extends Anchor_Translate_TestCase {
 		$this->assertStringNotContainsString( '.brand', $warnings );
 	}
 
-	public function test_adding_a_language_with_a_nearly_empty_pool_points_to_the_refill_and_does_not_refill() {
-		update_option( self::OPTION, self::OPTIONS, false );
+	private function pool( int $chars ): void {
 		global $wpdb;
-		$wpdb->update( Anchor_Translate_Schema::ledger_table(), [ 'chars' => 500 ], [ 'bucket' => 'warm' ] );
+		$wpdb->update( Anchor_Translate_Schema::ledger_table(), [ 'chars' => $chars ], [ 'bucket' => 'warm' ] );
+	}
 
+	private function add_french(): array {
+		return $this->save( [ 'languages' => "en:English\nes:Español\nfr:Français" ] );
+	}
+
+	public function test_adding_a_language_always_says_what_will_be_bought() {
+		update_option( self::OPTION, self::OPTIONS, false );
 		$this->save( [] );
-		$this->assertStringNotContainsString( 'Refill', $this->messages() );
+		$this->assertSame( '', $this->messages() );
 
-		$saved = $this->save( [ 'languages' => "en:English\nes:Español\nfr:Français" ] );
-		$this->assertStringContainsString( 'Refill first-run allowance', $this->messages() );
+		$this->add_french();
+		$this->assertStringContainsString( 'about 150,000 characters', $this->messages( 'info' ) );
+		$this->assertStringContainsString( '$3.00', $this->messages( 'info' ) );
+		$this->assertSame( '', $this->messages( 'warning' ) );
+
+		$this->save( [ 'enabled' => false, 'languages' => "en:English\nes:Español\nfr:Français" ] );
+		$this->assertStringContainsString( 'until translation is switched on', $this->messages( 'info' ) );
+	}
+
+	public function test_a_short_pool_is_warned_about_with_the_refill_and_not_refilled() {
+		update_option( self::OPTION, self::OPTIONS, false );
+		$this->pool( 500 );
+		$saved = $this->add_french();
+		$this->assertStringContainsString( 'Only 500 first-run characters are left', $this->messages( 'warning' ) );
+		$this->assertStringContainsString( 'Refill first-run allowance', $this->messages( 'warning' ) );
 		update_option( self::OPTION, $saved, false );
 		$this->assertSame( 500, Anchor_Translate_Spend_Ledger::warm_remaining() );
+	}
+
+	public function test_the_warning_does_not_point_to_a_button_that_is_not_there() {
+		update_option( self::OPTION, self::OPTIONS, false );
+		add_filter( 'anchor_translate_warm_allowance', static function () {
+			return 10;
+		} );
+		$this->pool( 10 ); // Full, so there is no refill button, and still too little for this site.
+		Anchor_Translate_Phrase_Store::put_many( [ 'Hello there' => 'Hola, muy buenos días' ], 'es' );
+		$this->add_french();
+		$this->assertStringContainsString( 'several days', $this->messages( 'warning' ) );
+		$this->assertStringNotContainsString( 'Refill', $this->messages() );
+		$this->assertStringNotContainsString( 'Refill first-run allowance', $this->screen() );
 	}
 
 	/* ------------------------------------------------------------------- actions */
@@ -203,7 +255,9 @@ class Test_Translate_Admin extends Anchor_Translate_TestCase {
 	/** @dataProvider actions */
 	public function test_every_action_needs_the_capability_and_its_nonce( string $handler, string $action ) {
 		update_option( self::OPTION, self::OPTIONS, false );
+		$this->pool( 500 );
 		$this->stub_google( 'strtoupper' );
+		$_SERVER['REQUEST_METHOD'] = 'POST';
 		$target = new Anchor_Translate_Admin_Actions( new Anchor_Translate_Cache_Purger( new Anchor_Translate_Language( self::OPTIONS ) ) );
 		foreach ( [ 'no nonce' => [ 'administrator', '' ], 'wrong nonce' => [ 'administrator', 'other' ], 'editor' => [ 'editor', $action ] ] as $case => [ $role, $nonce ] ) {
 			wp_set_current_user( self::factory()->user->create( [ 'role' => $role ] ) );
@@ -218,6 +272,36 @@ class Test_Translate_Admin extends Anchor_Translate_TestCase {
 		}
 		$this->assertTrue( (bool) get_option( self::OPTION )['enabled'] );
 		$this->assertSame( [], $this->google_calls() );
+		$this->assertSame( 500, Anchor_Translate_Spend_Ledger::warm_remaining() );
+	}
+
+	/** @dataProvider actions */
+	public function test_every_action_is_a_post( string $handler, string $action ) {
+		update_option( self::OPTION, self::OPTIONS, false );
+		$this->pool( 500 );
+		$this->stub_google( 'strtoupper' );
+		$_GET     = [ '_wpnonce' => wp_create_nonce( $action ), 'confirmed' => '1' ];
+		$_REQUEST = $_GET;
+		try {
+			( new Anchor_Translate_Admin_Actions( new Anchor_Translate_Cache_Purger( new Anchor_Translate_Language( self::OPTIONS ) ) ) )->$handler();
+			$this->fail( 'A link must not act.' );
+		} catch ( WPDieException $e ) {
+			$this->assertSame( [], $this->google_calls() );
+		}
+		$this->assertTrue( (bool) get_option( self::OPTION )['enabled'] );
+		$this->assertSame( 500, Anchor_Translate_Spend_Ledger::warm_remaining() );
+	}
+
+	public function test_a_broken_spending_record_is_not_called_a_used_up_limit() {
+		$this->stub_google( 'strtoupper' );
+		$break = static function ( $query ) {
+			return preg_match( '/^(UPDATE|INSERT IGNORE INTO) \S*anchor_translate_ledger/', $query ) ? 'SELECT nothing FROM at_missing_table' : $query;
+		};
+		add_filter( 'query', $break );
+		$notice = $this->act( 'test_api', 'anchor_translate_test_api' );
+		remove_filter( 'query', $break );
+		$this->assertStringContainsString( 'spending record could not be written', $notice['message'] );
+		$this->assertStringNotContainsString( 'daily character limit', $notice['message'] );
 	}
 
 	private function google_answers( $response ): void {
@@ -360,6 +444,25 @@ class Test_Translate_Admin extends Anchor_Translate_TestCase {
 		$this->assertStringNotContainsString( 'UTC', $panel );
 	}
 
+	public function test_the_panel_counts_what_came_from_the_first_run_allowance() {
+		update_option( self::OPTION, self::OPTIONS, false );
+		Anchor_Translate_Spend_Ledger::reserve( 20000 );
+		Anchor_Translate_Spend_Ledger::reserve( 130000 ); // From the pool.
+		$panel = $this->panel();
+		$this->assertStringContainsString( '150,000 characters, about $3.00', $panel );
+		$this->assertStringContainsString( '20,000 of 20,000 under the daily limit', $panel );
+		$this->assertStringContainsString( '130,000 from the first-run allowance', $panel );
+	}
+
+	public function test_the_panel_says_when_the_limit_is_nearly_used_up() {
+		update_option( self::OPTION, self::OPTIONS, false );
+		$this->pool( 100 );
+		Anchor_Translate_Spend_Ledger::reserve( 18000 );
+		$this->assertStringNotContainsString( 'used up', $this->panel() );
+		Anchor_Translate_Spend_Ledger::reserve( 1500 );
+		$this->assertStringContainsString( 'nearly used up', $this->panel() );
+	}
+
 	public function test_the_panel_states_what_stops_translation() {
 		update_option( self::OPTION, [ 'enabled' => false ] + self::OPTIONS, false );
 		$this->api_key( '' );
@@ -440,23 +543,39 @@ class Test_Translate_Admin extends Anchor_Translate_TestCase {
 		$this->assertSame( [ '/enormous/' ], Anchor_Translate_Large_Pages::paths() );
 	}
 
-	public function test_the_large_page_list_is_short_and_written_once_a_day() {
-		$writes = 0;
+	private function count_writes( int &$writes ): void {
 		add_filter( 'pre_update_option_' . Anchor_Translate_Large_Pages::OPTION, static function ( $value, $old ) use ( &$writes ) {
 			$writes += (int) ( $value !== $old );
 			return $value;
 		}, 10, 2 );
+	}
+
+	public function test_the_large_page_list_keeps_the_latest_five_and_writes_each_path_once_a_day() {
+		$writes = 0;
+		$this->count_writes( $writes );
 		foreach ( range( 1, 3 ) as $round ) {
 			foreach ( range( 1, 7 ) as $i ) {
 				Anchor_Translate_Large_Pages::note( "http://example.org/p$i/?name=x" );
 			}
 		}
-		$this->assertSame( 5, $writes );
-		$this->assertCount( 5, Anchor_Translate_Large_Pages::paths() );
+		$this->assertSame( 7, $writes );
+		$this->assertSame( [ '/p7/', '/p6/', '/p5/', '/p4/', '/p3/' ], Anchor_Translate_Large_Pages::paths() );
+	}
 
-		update_option( Anchor_Translate_Large_Pages::OPTION, array_fill_keys( [ '/a/', '/b/', '/c/', '/d/', '/e/' ], '2000-01-01' ), false );
+	public function test_the_large_page_list_is_written_at_most_twenty_times_a_day() {
+		$writes = 0;
+		$this->count_writes( $writes );
+		foreach ( range( 1, 30 ) as $i ) {
+			Anchor_Translate_Large_Pages::note( "http://example.org/p$i/" );
+		}
+		$this->assertSame( 20, $writes );
+		$this->assertSame( '/p20/', Anchor_Translate_Large_Pages::paths()[0] );
+
+		$stored        = get_option( Anchor_Translate_Large_Pages::OPTION );
+		$stored['day'] = '2000-01-01';
+		update_option( Anchor_Translate_Large_Pages::OPTION, $stored, false );
 		Anchor_Translate_Large_Pages::note( 'http://example.org/new/' );
-		$this->assertSame( [ '/new/', '/a/', '/b/', '/c/', '/d/' ], Anchor_Translate_Large_Pages::paths() );
+		$this->assertSame( [ '/new/', '/p20/' ], array_slice( Anchor_Translate_Large_Pages::paths(), 0, 2 ) );
 	}
 
 	public function test_an_english_fallback_page_does_not_offer_translations() {

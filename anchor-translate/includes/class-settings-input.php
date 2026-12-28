@@ -20,12 +20,19 @@ class Anchor_Translate_Settings_Input {
     public function sanitize( $input ): array {
         $input    = (array) $input;
         $previous = Anchor_Translate_Module::options();
-        $kept     = self::parse( (string) $previous['languages'] )['languages'];
+        // Only switched off (clean-up does this): store it as asked, language list untouched.
+        if ( empty( $input['enabled'] ) && array_diff_key( $input, [ 'enabled' => 0 ] ) === array_diff_key( $previous, [ 'enabled' => 0 ] ) ) {
+            return [ 'enabled' => false ] + $input;
+        }
+        // What the engine serves now, however it was written.
+        $kept = ( new Anchor_Translate_Language( $previous ) )->get_enabled();
 
-        $parsed    = self::parse( (string) ( $input['languages'] ?? $previous['languages'] ) );
+        $parsed    = self::parse( (string) ( $input['languages'] ?? $previous['languages'] ), $kept );
         $languages = $parsed['languages'];
-        foreach ( $parsed['problems'] as $problem ) {
-            $this->report( $problem, 'error' );
+        foreach ( [ 'problems' => 'error', 'changes' => 'warning' ] as $list => $type ) {
+            foreach ( $parsed[ $list ] as $message ) {
+                $this->report( $message, $type );
+            }
         }
         if ( ! $languages ) {
             $languages = $kept ?: [ 'en' => 'English' ];
@@ -52,16 +59,19 @@ class Anchor_Translate_Settings_Input {
         foreach ( Anchor_Translate_Slug_Conflicts::find( $others ) as $warning ) {
             $this->report( $warning, 'warning' );
         }
-        if ( $output['enabled'] && ! empty( $previous['enabled'] ) ) {
-            $this->check_pool( array_diff( $others, array_keys( $kept ) ) );
-        }
+        $this->announce_languages( array_diff( $others, array_keys( $kept ) ), $output['enabled'], ! empty( $previous['enabled'] ) );
         return $output;
     }
 
-    /** @return array{languages: array<string,string>, problems: string[]} */
-    private static function parse( string $raw ): array {
+    /**
+     * @param array $kept code => name of the languages already served: their codes are accepted as they are,
+     *                    so that no address changes.
+     * @return array{languages: array<string,string>, problems: string[], changes: string[]}
+     */
+    private static function parse( string $raw, array $kept ): array {
         $languages = [];
         $problems  = [];
+        $changes   = [];
         $seen      = [];
         foreach ( preg_split( '/\r\n|\r|\n/', $raw ) as $number => $line ) {
             $line = trim( $line );
@@ -69,14 +79,19 @@ class Anchor_Translate_Settings_Input {
                 continue;
             }
             [ $code, $label ] = array_map( 'trim', explode( ':', $line, 2 ) ) + [ '', '' ];
+            $code             = sanitize_text_field( $code );
             $label            = sanitize_text_field( $label );
-            if ( ! preg_match( self::CODE, $code ) ) {
+            $served           = isset( $kept[ $code ] );
+            if ( '' === $code || ( ! $served && ! preg_match( self::CODE, $code ) ) ) {
                 $why = __( 'the part before the colon is not a language code such as es or zh-CN', 'anchor-schema' );
-            } elseif ( '' === $label ) {
-                $why = __( 'it has no name. Write it as code:Name, for example es:Español', 'anchor-schema' );
-            } elseif ( isset( $seen[ strtolower( $code ) ] ) ) {
+            } elseif ( isset( $languages[ $code ] ) || ( ! $served && isset( $seen[ strtolower( $code ) ] ) ) ) {
                 $why = __( 'that language is already in the list', 'anchor-schema' );
             } else {
+                if ( '' === $label ) {
+                    $label = strtoupper( $code );
+                    /* translators: 1: line number, 2: the line as typed, 3: the line as saved */
+                    $changes[] = sprintf( __( 'Language line %1$d “%2$s” had no name, so it was saved as “%3$s”.', 'anchor-schema' ), $number + 1, $line, "$code:$label" );
+                }
                 $seen[ strtolower( $code ) ] = true;
                 $languages[ $code ]          = $label;
                 continue;
@@ -84,7 +99,7 @@ class Anchor_Translate_Settings_Input {
             /* translators: 1: line number, 2: the line as typed, 3: reason */
             $problems[] = sprintf( __( 'Language line %1$d “%2$s” was left out: %3$s.', 'anchor-schema' ), $number + 1, $line, $why );
         }
-        return [ 'languages' => $languages, 'problems' => $problems ];
+        return [ 'languages' => $languages, 'problems' => $problems, 'changes' => $changes ];
     }
 
     /** @return array{0:string, 1:array<string,string>} The default language, and a list that contains it. */
@@ -122,24 +137,47 @@ class Anchor_Translate_Settings_Input {
         }
     }
 
-    /** A new language means the whole site is bought again in it. Say when the first-run pool cannot cover that. */
-    private function check_pool( array $added ): void {
-        if ( ! $added || get_option( Anchor_Translate_Schema::VERSION_OPTION ) !== Anchor_Translate_Schema::VERSION ) {
+    /** A new language means the whole site is bought again in it: say so, and whether the pool can cover it. */
+    private function announce_languages( array $added, bool $on, bool $was_on ): void {
+        if ( ! $added ) {
             return;
         }
-        // The size of the site is what one language already needed; before any is stored, half a full pool.
+        // The size of the site is what one language already needed.
         $stored = array_column( Anchor_Translate_Phrase_Store::counts(), 'characters' );
-        $needed = $stored ? max( $stored ) : intdiv( Anchor_Translate_Spend_Ledger::allowance(), 2 );
-        $left   = Anchor_Translate_Spend_Ledger::warm_remaining();
-        if ( $left >= $needed ) {
+        $needed = $stored ? max( $stored ) : 150000;
+
+        $message = sprintf(
+            /* translators: 1: language codes, 2: characters, 3: price */
+            __( 'New language added (%1$s). Its pages will be bought from Google as they are visited: about %2$s characters, or %3$s at list price.', 'anchor-schema' ),
+            implode( ', ', $added ),
+            number_format_i18n( $needed ),
+            Anchor_Translate_Status_Panel::cost( $needed )
+        );
+        if ( ! $stored ) {
+            $message .= ' ' . __( 'This is a guess based on a site of about 70 pages.', 'anchor-schema' );
+        }
+        if ( ! $on ) {
+            $this->report( $message . ' ' . __( 'Nothing is bought until translation is switched on.', 'anchor-schema' ), 'info' );
             return;
         }
-        $this->report( sprintf(
+
+        $allowance = Anchor_Translate_Spend_Ledger::allowance();
+        $left      = $was_on ? Anchor_Translate_Spend_Ledger::warm_remaining() : $allowance; // Switching on fills it.
+        if ( $left >= $needed ) {
+            $this->report( $message, 'info' );
+            return;
+        }
+        $message .= ' ' . sprintf(
             /* translators: 1: characters left, 2: daily limit */
-            __( 'New language added. Only %1$s first-run characters are left, which may not cover the whole site. Pages will be translated over several days, %2$s characters a day. To do it sooner, use “Refill first-run allowance” below.', 'anchor-schema' ),
+            __( 'Only %1$s first-run characters are left, so this may take several days at %2$s characters a day.', 'anchor-schema' ),
             number_format_i18n( $left ),
             number_format_i18n( Anchor_Translate_Spend_Ledger::limit() )
-        ), 'warning' );
+        );
+        // The button is only there while the pool is below full.
+        if ( $was_on && $left < $allowance && get_option( Anchor_Translate_Schema::VERSION_OPTION ) === Anchor_Translate_Schema::VERSION ) {
+            $message .= ' ' . __( 'To do it sooner, use “Refill first-run allowance” below.', 'anchor-schema' );
+        }
+        $this->report( $message, 'warning' );
     }
 
     /** Once, however often the value is sanitised. */

@@ -177,6 +177,32 @@ class Test_Translate_Budget extends Anchor_Translate_TestCase {
 		$this->assertSame( 0, $left );
 	}
 
+	public function test_purchases_from_the_pool_are_counted_for_the_day() {
+		$this->warm( 50 );
+		Anchor_Translate_Spend_Ledger::reserve( 100 );
+		$this->assertSame( 0, Anchor_Translate_Spend_Ledger::pool_spent_today() );
+
+		Anchor_Translate_Spend_Ledger::reserve( 30 );
+		Anchor_Translate_Spend_Ledger::reserve( 30 ); // Refused: not counted.
+		$this->assertSame( [ 30, 20, 100 ], [ Anchor_Translate_Spend_Ledger::pool_spent_today(), Anchor_Translate_Spend_Ledger::warm_remaining(), Anchor_Translate_Spend_Ledger::spent_today() ] );
+
+		Anchor_Translate_Spend_Ledger::refund( 10, 'warm' );
+		$this->assertSame( [ 20, 30 ], [ Anchor_Translate_Spend_Ledger::pool_spent_today(), Anchor_Translate_Spend_Ledger::warm_remaining() ] );
+		Anchor_Translate_Spend_Ledger::refund( 500, 'warm' );
+		$this->assertSame( [ 0, 50 ], [ Anchor_Translate_Spend_Ledger::pool_spent_today(), Anchor_Translate_Spend_Ledger::warm_remaining() ] );
+	}
+
+	public function test_parallel_processes_are_all_counted_as_pool_purchases() {
+		$this->empty_ledger();
+		$this->warm( 20000 );
+		$results = $this->race( 0 );
+		$counted = Anchor_Translate_Spend_Ledger::pool_spent_today();
+		$this->empty_ledger();
+
+		$this->assert_four_of_six( 'warm', $results );
+		$this->assertSame( 20000, $counted );
+	}
+
 	public function test_refund_goes_to_the_day_that_was_charged() {
 		global $wpdb;
 		$yesterday = gmdate( 'Y-m-d', time() - DAY_IN_SECONDS );

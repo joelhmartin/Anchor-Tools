@@ -26,7 +26,11 @@ $at_page = static function ( string $path ): string {
 	for ( $i = 0; $i < $size; $i++ ) {
 		$html .= "<p>Paragraph <b>number</b> $i of $path</p>\n";
 	}
-	return $html . '</body></html>';
+	$html .= '</body></html>';
+	if ( 0 === strpos( $path, '/enormous' ) ) { // Too much to collect, with our hreflang block in its head.
+		$html = "<!DOCTYPE html><html lang=\"en\"><head><!-- anchor-translate:hreflang -->\n<link rel=\"alternate\" hreflang=\"es\" href=\"http://example.org/es$path\" />\n<!-- /anchor-translate:hreflang -->\n</head><body><p>" . str_repeat( 'x ', 2300000 ) . '</p></body></html>';
+	}
+	return $html;
 };
 if ( 0 !== strpos( $_SERVER['REQUEST_URI'], '/es/' ) ) {
 	echo $at_page( $_SERVER['REQUEST_URI'] );
@@ -76,6 +80,9 @@ tests_add_filter( 'pre_http_request', static function ( $pre, $args, $url ) {
 tests_add_filter( 'template_redirect', static function () use ( $at_page ) {
 	if ( '/stuck-buffer/' === $_SERVER['REQUEST_URI'] ) {
 		ob_start( null, 0, 0 ); // Nobody may flush, clean or remove it.
+	}
+	if ( '/enormous-missing/' === $_SERVER['REQUEST_URI'] ) {
+		http_response_code( 404 );
 	}
 	echo $at_page( $_SERVER['REQUEST_URI'] );
 	exit;

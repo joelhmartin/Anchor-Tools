@@ -68,9 +68,14 @@ class Anchor_Translate_Memory {
         }
     }
 
-    /** @throws Anchor_Translate_Too_Large Above the ceiling. Cheap enough for every tag. */
-    public static function check(): void {
-        if ( null !== self::$ceiling && memory_get_usage() > self::$ceiling ) {
+    /**
+     * Cheap enough for every tag.
+     *
+     * @param int $ahead Bytes that will be needed at once after this.
+     * @throws Anchor_Translate_Too_Large Above the ceiling.
+     */
+    public static function check( int $ahead = 0 ): void {
+        if ( null !== self::$ceiling && memory_get_usage() + $ahead > self::$ceiling ) {
             self::$ceiling = null; // Cleaning up may use some more.
             throw new Anchor_Translate_Too_Large( 'Not enough memory to translate this page.' );
         }

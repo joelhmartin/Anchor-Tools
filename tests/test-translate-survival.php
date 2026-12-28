@@ -138,6 +138,7 @@ class Test_Translate_Survival extends Anchor_Translate_TestCase {
 
 	public function test_a_page_that_needs_more_than_expected_is_sent_in_english() {
 		$this->assert_english( '/grows/' );
+		$this->assert_english( '/grows-less/' );
 	}
 
 	public function test_a_timeout_or_an_exit_still_gives_the_english_page() {

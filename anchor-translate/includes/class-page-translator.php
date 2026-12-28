@@ -48,7 +48,9 @@ class Anchor_Translate_Page_Translator {
                 throw new Anchor_Translate_Too_Large( 'Not enough memory to translate this page.' );
             }
             return Anchor_Translate_Memory::guard( $html, function () use ( $html, $lang, $cache_only ) {
-                return $this->rebuild( $html, $lang, $cache_only );
+                $page = $this->rebuild( $html, $lang, $cache_only );
+                Anchor_Translate_Memory::check( 4 * strlen( $page['html'] ) ); // Its head is still to be adapted, and then it is sent.
+                return $page;
             } );
         } catch ( Throwable $e ) {
             if ( class_exists( 'Anchor_Schema_Logger' ) ) {

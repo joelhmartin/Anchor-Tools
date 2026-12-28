@@ -22,7 +22,7 @@ require getenv( 'AT_CONFIG' );
 require dirname( getenv( 'AT_CONFIG' ) ) . '/includes/functions.php';
 
 $at_page = static function ( string $path ): string {
-	$size = [ '/large/' => 20000, '/huge/' => 60000, '/grows/' => 900 ][ $path ] ?? 3;
+	$size = [ '/large/' => 20000, '/huge/' => 60000, '/grows/' => 900, '/grows-less/' => 900 ][ $path ] ?? 3;
 	$html = '<!DOCTYPE html><html lang="en"><body>';
 	for ( $i = 0; $i < $size; $i++ ) {
 		$html .= "<p>Paragraph <b>number</b> $i of $path</p>\n";
@@ -116,7 +116,8 @@ tests_add_filter( 'pre_http_request', static function ( $pre, $args, $url ) {
 	if ( '/exits/' === $path ) {
 		exit( 'Printed by code that gives up' );
 	}
-	$grow = '/grows/' === $path ? 30000 : 0; // Translations far longer than any estimate can expect.
+	// Translations far longer than any estimate can expect: too much to put together, or only to finish the page.
+	$grow = [ '/grows/' => 30000, '/grows-less/' => 12000 ][ $path ] ?? 0;
 	$rows = [];
 	foreach ( json_decode( $args['body'], true )['q'] as $text ) {
 		$rows[] = [ 'translatedText' => strtr( $text, [ 'Paragraph' => 'Párrafo' ] ) . str_repeat( ' x', $grow ) ];

@@ -98,7 +98,9 @@ class Anchor_Translate_Cache_Purger {
         $purge = self::kinsta();
         $path  = $purge->kinsta_cache->config['immediate_path'] ?? '';
         if ( ! $urls || ! $path || ! method_exists( $purge, 'send_cache_purge_request' )
-            || ( function_exists( '\Kinsta\KMP\is_autopurge_enabled' ) && ! \Kinsta\KMP\is_autopurge_enabled() ) ) {
+            || ( function_exists( '\Kinsta\KMP\is_autopurge_enabled' ) && ! \Kinsta\KMP\is_autopurge_enabled() )
+            // The switch for post changes, which Kinsta's own initiate_purge() reads too.
+            || false === ( ( (array) get_option( 'kinsta_kmp_cache_autopurge' ) )['wp_post_controller'] ?? null ) ) {
             return;
         }
         $request = [];
@@ -127,7 +129,7 @@ class Anchor_Translate_Cache_Purger {
             w3tc_flush_posts();
         }
         if ( class_exists( 'LiteSpeed\Purge' ) ) {
-            do_action( 'litespeed_purge', '*' );
+            do_action( 'litespeed_purge', '*' ); // All pages: what its Purge::purge_all_lscache() does. No object cache.
         }
         do_action( 'anchor_cache_purged' );
     }

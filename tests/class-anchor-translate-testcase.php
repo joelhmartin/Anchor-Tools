@@ -44,6 +44,38 @@ abstract class Anchor_Translate_TestCase extends WP_UnitTestCase {
 		update_option( Anchor_Translate_Schema::VERSION_OPTION, Anchor_Translate_Schema::VERSION, false );
 	}
 
+	/**
+	 * Run PHP scripts at the same moment, each in its own process with its own database connection. Each prints
+	 * "ready", waits for a line on stdin and prints its result.
+	 *
+	 * @param array[] $commands Script, then its arguments; the tests config and plugin path are put first.
+	 * @return string[]
+	 */
+	protected function run_workers( array $commands ): array {
+		$config  = defined( 'WP_TESTS_CONFIG_FILE_PATH' ) ? WP_TESTS_CONFIG_FILE_PATH : ( getenv( 'WP_TESTS_DIR' ) ?: '/tmp/wordpress-tests-lib' ) . '/wp-tests-config.php';
+		$workers = [];
+		foreach ( $commands as $command ) {
+			$pipes   = [];
+			$process = proc_open( array_merge( [ PHP_BINARY, array_shift( $command ), $config, ANCHOR_TOOLS_PLUGIN_DIR ], $command ), [ [ 'pipe', 'r' ], [ 'pipe', 'w' ], [ 'pipe', 'w' ] ], $pipes );
+			$this->assertIsResource( $process );
+			$workers[] = [ $process, $pipes ];
+		}
+		foreach ( $workers as [ , $pipes ] ) {
+			$this->assertSame( "ready\n", fgets( $pipes[1] ) );
+		}
+		foreach ( $workers as [ , $pipes ] ) {
+			fwrite( $pipes[0], "go\n" );
+		}
+		$results = [];
+		foreach ( $workers as [ $process, $pipes ] ) {
+			$results[] = trim( stream_get_contents( $pipes[1] ) );
+			$errors    = stream_get_contents( $pipes[2] );
+			array_map( 'fclose', $pipes );
+			$this->assertSame( 0, proc_close( $process ), $errors );
+		}
+		return $results;
+	}
+
 	public static function tear_down_after_class() {
 		global $wpdb;
 		if ( class_exists( 'Anchor_Translate_Schema', false ) ) {

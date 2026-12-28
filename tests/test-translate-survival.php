@@ -1,0 +1,95 @@
+<?php
+/**
+ * Translate: a visitor gets a page even when PHP runs out of memory or time while translating it.
+ *
+ * @package Anchor\Translate\Tests
+ */
+
+class Test_Translate_Survival extends Anchor_Translate_TestCase {
+
+	private static $server;
+	private static $port;
+
+	public function set_up() {
+		global $wpdb;
+		parent::set_up();
+		$this->use_real_tables();
+		$wpdb->query( 'COMMIT' ); // The server has its own connection.
+		if ( ! self::$server ) {
+			$this->serve( '64M' );
+		}
+	}
+
+	public static function tear_down_after_class() {
+		if ( self::$server ) {
+			proc_terminate( self::$server, 9 );
+			proc_close( self::$server );
+			self::$server = null;
+		}
+		parent::tear_down_after_class();
+	}
+
+	private function serve( string $limit ): void {
+		$socket     = stream_socket_server( 'tcp://127.0.0.1:0' );
+		self::$port = (int) substr( strrchr( stream_socket_get_name( $socket, false ), ':' ), 1 );
+		fclose( $socket );
+		$env = getenv();
+		unset( $env['PHP_CLI_SERVER_WORKERS'] );
+		$env['AT_CONFIG'] = defined( 'WP_TESTS_CONFIG_FILE_PATH' ) ? WP_TESTS_CONFIG_FILE_PATH : ( getenv( 'WP_TESTS_DIR' ) ?: '/tmp/wordpress-tests-lib' ) . '/wp-tests-config.php';
+		$env['AT_PLUGIN'] = ANCHOR_TOOLS_PLUGIN_DIR;
+		$command          = [ PHP_BINARY, '-d', "memory_limit=$limit", '-d', 'display_errors=0', '-d', 'log_errors=0', '-S', '127.0.0.1:' . self::$port, __DIR__ . '/translate-page-server.php' ];
+		self::$server     = proc_open( $command, [ [ 'file', '/dev/null', 'r' ], [ 'file', '/dev/null', 'w' ], [ 'file', '/dev/null', 'w' ] ], $pipes, null, $env );
+		for ( $i = 0; $i < 100 && ! @fsockopen( '127.0.0.1', self::$port ); $i++ ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors
+			usleep( 50000 );
+		}
+	}
+
+	/** @return array [ status, headers in lower case, body ] */
+	private function get( string $path, string $method = 'GET' ): array {
+		$context = stream_context_create( [ 'http' => [ 'method' => $method, 'ignore_errors' => true, 'follow_location' => 0, 'timeout' => 30, 'content' => 'POST' === $method ? 'a=b' : '' ] ] );
+		$body    = file_get_contents( 'http://127.0.0.1:' . self::$port . $path, false, $context );
+		return [ (int) explode( ' ', $http_response_header[0] )[1], strtolower( implode( "\n", $http_response_header ) ), $body ];
+	}
+
+	private function assert_english( string $path ): void {
+		[ $status, $headers, $body ] = $this->get( '/es' . $path );
+		$this->assertSame( 200, $status );
+		$this->assertStringContainsString( 'no-cache', $headers );
+		$this->assertSame( md5( $this->get( $path )[2] ), md5( $body ), 'Complete, once, byte for byte. Got ' . strlen( $body ) . ' bytes: ' . substr( $body, 0, 200 ) );
+	}
+
+	public function test_an_ordinary_page_is_translated() {
+		[ $status, , $body ] = $this->get( '/es/small/' );
+		$this->assertSame( 200, $status );
+		$this->assertStringContainsString( '<html lang="es"><body><p>Párrafo <b>number</b> 0 of /small/</p>', $body );
+	}
+
+	public function test_a_page_that_will_not_fit_is_sent_in_english() {
+		$this->assert_english( '/large/' );
+		$this->assert_english( '/huge/' );
+	}
+
+	public function test_a_page_that_needs_more_than_expected_is_sent_in_english() {
+		$this->assert_english( '/grows/' );
+	}
+
+	public function test_a_timeout_or_an_exit_still_gives_the_english_page() {
+		$this->assert_english( '/no-time/' );
+		$this->assert_english( '/exits/' );
+	}
+
+	public function test_running_out_of_memory_anyway_leads_to_the_english_page() {
+		// PHP throws all output away in this case, but not the headers.
+		[ $status, $headers ] = $this->get( '/es/no-memory/' );
+		$this->assertSame( 302, $status );
+		$this->assertStringContainsString( "\nlocation: http://example.org/no-memory/", $headers );
+		$this->assertStringContainsString( 'no-cache', $headers );
+	}
+
+	public function test_a_buffer_nobody_can_close_gives_one_complete_page() {
+		[ $status, , $body ] = $this->get( '/es/stuck-buffer/' );
+		$this->assertSame( 200, $status );
+		$this->assertSame( 1, substr_count( $body, '</html>' ) );
+		$this->assertStringContainsString( '<html lang="es"', $body );
+	}
+}

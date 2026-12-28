@@ -63,7 +63,7 @@ class Anchor_Translate_Redirects {
     public static function send( string $url ): void {
         self::$own = true;
         try {
-            nocache_headers();
+            Anchor_Translate_Response::prevent_caching();
             wp_redirect( $url, 302, 'Anchor Translate' ); // phpcs:ignore WordPress.Security.SafeRedirect -- always this site.
         } finally {
             self::$own = false;

@@ -37,6 +37,7 @@ class Test_Translate_Response extends Anchor_Translate_TestCase {
 	public function tear_down() {
 		$_COOKIE = [];
 		$_POST   = [];
+		unset( $_SESSION );
 		if ( $this->other_visitor ) {
 			$this->other_visitor->close();
 			$this->other_visitor = null;
@@ -125,6 +126,106 @@ class Test_Translate_Response extends Anchor_Translate_TestCase {
 		$this->assertTrue( $this->visit( $url, [ 'Cache-Control: no-store, private, max-age=0' ] )->cache_only() );
 		$this->assertTrue( $this->visit( $url, [ 'Set-Cookie: comment_author_1=Jane; path=/' ] )->cache_only() );
 		$this->assertFalse( $this->visit( $url, [ 'Cache-Control: no-store, no-cache, max-age=0', 'Set-Cookie: _ga=1' ] )->cache_only(), 'What the consent banner sends.' );
+	}
+
+	public function test_a_visitor_with_something_in_their_session_never_buys() {
+		$url      = $this->a_page();
+		$_SESSION = [ 'name' => 'Maria' ];
+		$this->assertFalse( $this->visit( $url )->cache_only(), 'First visit of a theme that always starts a session.' );
+		$_COOKIE = [ session_name() => 'abc' ];
+		$this->assertTrue( $this->visit( $url )->cache_only() );
+		$_SESSION = [];
+		$this->assertFalse( $this->visit( $url )->cache_only(), 'Nothing in it.' );
+	}
+
+	public function test_the_page_after_a_form_never_buys_whatever_carried_the_message() {
+		// The thank-you page reads a transient named by the form plugin's own cookie.
+		$url = $this->a_page();
+		set_transient( 'flash_k1', 'Thank you Maria, we booked your root canal', 60 );
+		$_COOKIE = [ 'my_form_key' => 'k1', Anchor_Translate_Private_Visit::COOKIE => '1' ];
+		$result  = $this->visit( $url )->decide( 200, 'text/html', self::html( '<p>' . get_transient( 'flash_k1' ) . '</p>' ) );
+		$this->assertSame( [], $this->google_calls() );
+		$this->assertTrue( $result['uncached'] );
+		$this->assertStringContainsString( 'Thank you Maria', $result['html'] );
+	}
+
+	private function private_visit(): Anchor_Translate_Private_Visit {
+		return new class() extends Anchor_Translate_Private_Visit {
+			public $sent    = [];
+			public $headers = [];
+			protected function send( array $options ): void {
+				$this->sent[] = $options;
+			}
+			protected function headers(): array {
+				return $this->headers;
+			}
+		};
+	}
+
+	public function test_a_form_answered_with_a_redirect_marks_the_visitor() {
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$visit                     = $this->private_visit();
+		$this->assertSame( '/thanks/', $visit->redirecting( '/thanks/' ) );
+		$visit->redirecting( '/thanks/' );
+		$this->assertCount( 1, $visit->sent, 'Once per request.' );
+		$this->assertEqualsWithDelta( time() + 900, $visit->sent[0]['expires'], 5 );
+		$this->assertSame( [ true, 'Lax', false ], [ $visit->sent[0]['httponly'], $visit->sent[0]['samesite'], $visit->sent[0]['secure'] ] );
+
+		$_SERVER['HTTPS'] = 'on';
+		$visit            = $this->private_visit();
+		$visit->headers   = [ 'X-A: b', 'location: /thanks/' ]; // header() and exit, without wp_redirect().
+		$visit->finishing();
+		$this->assertTrue( $visit->sent[0]['secure'] );
+	}
+
+	public function test_what_does_not_mark_the_visitor() {
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$visit                     = $this->private_visit();
+		$visit->redirecting( '/a/' );
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$visit->finishing(); // Answered with a page.
+		$visit->redirecting( false );
+		add_filter( 'wp_doing_ajax', '__return_true' );
+		$visit->redirecting( '/a/' );
+		remove_filter( 'wp_doing_ajax', '__return_true' );
+		$was                = $GLOBALS['pagenow'] ?? null;
+		$GLOBALS['pagenow'] = 'options.php';
+		set_current_screen( 'options-general' );
+		$visit->redirecting( '/a/' );
+		$this->assertSame( [], $visit->sent );
+		$GLOBALS['pagenow'] = 'admin-post.php'; // Where public forms are sent.
+		$visit->redirecting( '/a/' );
+		$this->assertCount( 1, $visit->sent );
+		$GLOBALS['pagenow'] = $was;
+		unset( $GLOBALS['current_screen'] );
+	}
+
+	public function test_the_cookie_is_disclosed_as_necessary() {
+		$services = ( new Anchor_Translate_Private_Visit() )->disclose( [ 'x' => [] ] );
+		$this->assertSame( 'necessary', $services['anchor_translate']['category'] );
+		$this->assertSame( 'anchor_translate_private', $services['anchor_translate']['cookies'][0]['name'] );
+	}
+
+	public function test_a_filter_can_add_protection_but_never_remove_it() {
+		$url = $this->a_page();
+		add_filter( 'anchor_translate_is_personal', '__return_true' );
+		$this->assertTrue( $this->visit( $url )->cache_only() );
+		remove_all_filters( 'anchor_translate_is_personal' );
+		add_filter( 'anchor_translate_is_personal', '__return_false' );
+		$this->assertFalse( $this->visit( $url )->cache_only() );
+		$_COOKIE = [ 'comment_author_x' => 'Jane' ];
+		$this->assertTrue( $this->visit( $url )->cache_only() );
+	}
+
+	public function test_calling_nocache_headers_makes_a_page_private_on_every_wordpress() {
+		$url      = $this->a_page();
+		$response = $this->visit( $url );
+		wp_get_nocache_headers(); // Its header has no "private" before WordPress 6.8, so the call is what counts.
+		$this->assertTrue( $response->cache_only() );
+
+		$response = $this->visit( $url );
+		Anchor_Translate_Response::prevent_caching();
+		$this->assertFalse( $response->cache_only(), 'Our own call says nothing about the visitor.' );
 	}
 
 	public function test_what_the_visitor_sent_counts_even_if_a_plugin_hides_it_later() {
@@ -320,6 +421,29 @@ class Test_Translate_Response extends Anchor_Translate_TestCase {
 			echo ' there</p></html>';
 		} );
 		$this->assertSame( '<html lang="es"><p>HELLO THERE</p></html>', $html );
+	}
+
+	public function test_a_long_download_is_not_kept_in_memory() {
+		foreach ( [ 'application/zip' => 0, 'text/html' => 0 ] as $type => $unused ) {
+			$response = $this->visit( $this->a_page(), [ 'Content-Type: ' . $type ] );
+			$received = 0;
+			ob_start( static function ( $chunk ) use ( &$received ) {
+				$received += strlen( $chunk );
+				return '';
+			}, 1024 );
+			$response->start();
+			$before = memory_get_usage();
+			for ( $i = 0; $i < 12; $i++ ) {
+				echo str_repeat( 'x', 1048576 );
+			}
+			$this->assertGreaterThan( 4 * 1048576, $received, $type );
+			$this->assertLessThan( 10 * 1048576, memory_get_usage() - $before, $type );
+			$response->finish();
+			while ( ob_get_level() > 1 ) {
+				ob_end_flush();
+			}
+			$this->assertSame( 12 * 1048576, $received, $type );
+		}
 	}
 
 	public function test_a_redirect_replaces_the_page() {

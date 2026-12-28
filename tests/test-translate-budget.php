@@ -141,31 +141,7 @@ class Test_Translate_Budget extends Anchor_Translate_TestCase {
 		global $wpdb;
 		$wpdb->query( 'COMMIT' ); // The workers are separate connections.
 
-		$config  = defined( 'WP_TESTS_CONFIG_FILE_PATH' ) ? WP_TESTS_CONFIG_FILE_PATH : ( getenv( 'WP_TESTS_DIR' ) ?: '/tmp/wordpress-tests-lib' ) . '/wp-tests-config.php';
-		$command = [ PHP_BINARY, __DIR__ . '/translate-reserve-worker.php', $config, ANCHOR_TOOLS_PLUGIN_DIR, (string) $cap, '5000' ];
-		$workers = [];
-		for ( $i = 0; $i < 6; $i++ ) {
-			$pipes   = [];
-			$process = proc_open( $command, [ [ 'pipe', 'r' ], [ 'pipe', 'w' ], [ 'pipe', 'w' ] ], $pipes );
-			$this->assertIsResource( $process );
-			$workers[] = [ $process, $pipes ];
-		}
-
-		foreach ( $workers as [ , $pipes ] ) {
-			$this->assertSame( "ready\n", fgets( $pipes[1] ) );
-		}
-		foreach ( $workers as [ , $pipes ] ) {
-			fwrite( $pipes[0], "go\n" );
-		}
-
-		$results = [];
-		foreach ( $workers as [ $process, $pipes ] ) {
-			$results[] = trim( stream_get_contents( $pipes[1] ) );
-			$errors    = stream_get_contents( $pipes[2] );
-			array_map( 'fclose', $pipes );
-			$this->assertSame( 0, proc_close( $process ), $errors );
-		}
-		return $results;
+		return $this->run_workers( array_fill( 0, 6, [ __DIR__ . '/translate-reserve-worker.php', (string) $cap, '5000' ] ) );
 	}
 
 	/** Committed rows outlive the test transaction, so remove them by hand. */

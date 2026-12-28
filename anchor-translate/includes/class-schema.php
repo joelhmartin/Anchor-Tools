@@ -79,13 +79,20 @@ class Anchor_Translate_Schema {
 
         $ready = $ready && self::carry_over_budget();
         if ( $ready ) {
-            update_option( self::VERSION_OPTION, self::VERSION, false );
+            if ( ! update_option( self::VERSION_OPTION, self::VERSION, false ) ) {
+                // A simultaneous request wrote it first, and WordPress still remembers here that it does not exist.
+                wp_cache_delete( self::VERSION_OPTION, 'options' );
+                wp_cache_delete( 'notoptions', 'options' );
+            }
         }
         return $ready;
     }
 
     /**
-     * Move the warm balance and today's spend into the ledger. INSERT IGNORE makes this happen once: the
+     * Move today's spend and the warm balance into the ledger. A site that is already translating gets the whole
+     * warm pool instead of what was left: none of its old phrases can be kept, so all its text is bought again.
+     *
+     * INSERT IGNORE makes this happen once: the
      * first writer creates the rows, and a later or simultaneous one cannot overwrite what has been spent
      * since. So nothing may be reserved until this has succeeded (maybe_install() returns false until then):
      * a row for today created first would make the retry skip the old figure.
@@ -95,18 +102,17 @@ class Anchor_Translate_Schema {
     private static function carry_over_budget() {
         global $wpdb;
 
-        $old = get_option( self::LEGACY_BUDGET_OPTION );
-        if ( ! is_array( $old ) ) {
-            return true;
-        }
+        $old    = get_option( self::LEGACY_BUDGET_OPTION );
+        $old    = is_array( $old ) ? $old : [];
+        $active = ! empty( ( (array) get_option( 'anchor_translate_options' ) )['enabled'] );
 
         $rows  = [];
         $today = gmdate( 'Y-m-d' );
         if ( ( $old['date'] ?? '' ) === $today && (int) ( $old['chars'] ?? 0 ) > 0 ) {
             $rows[] = $wpdb->prepare( '(%s, %d)', $today, (int) $old['chars'] );
         }
-        if ( isset( $old['warm'] ) ) {
-            $rows[] = $wpdb->prepare( '(%s, %d)', 'warm', max( 0, (int) $old['warm'] ) );
+        if ( $active || isset( $old['warm'] ) ) {
+            $rows[] = $wpdb->prepare( '(%s, %d)', Anchor_Translate_Spend_Ledger::WARM, $active ? Anchor_Translate_Spend_Ledger::allowance() : max( 0, (int) $old['warm'] ) );
         }
 
         if ( $rows ) {

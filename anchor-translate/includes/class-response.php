@@ -17,18 +17,27 @@ class Anchor_Translate_Response {
     const ENOUGH = 0.9;
 
     /** Cookies of a visitor the site may greet by name. */
-    const PERSONAL_COOKIE = '#^(?:wordpress_(?:logged_in|sec)_|woocommerce_items_in_cart|wp_woocommerce_session_|wp-postpass_|comment_author_)#';
+    const PERSONAL_COOKIE = '#^(?:wordpress_(?:logged_in|sec)_|woocommerce_items_in_cart|wp_woocommerce_session_|wp-postpass_|comment_author_|' . Anchor_Translate_Private_Visit::COOKIE . '$)#';
+
+    /** Larger output than this is not collected: a download, or a page beyond any memory limit. */
+    const MAX_BYTES = 4194304;
 
     private $language;
     private $lock;
     private $translator;
     /** @var bool What the visitor sent, judged on arrival: plugins may tidy it away later. */
     private $personal;
+    /** @var bool WordPress or a plugin called nocache_headers(). */
+    private $nocache = false;
+    /** @var bool We are calling it ourselves. */
+    private static $own_nocache = false;
     /** @var bool Our buffer is still on the stack. */
     private $open = false;
     /** @var bool finish() is taking the buffer, so its callback has nothing to do. */
     private $taking = false;
     private $level  = 0;
+    /** @var bool Too much output to be a page we can translate: it goes straight on. */
+    private $passing = false;
 
     /** Create after Anchor_Translate_Request::boot(). */
     public function __construct( Anchor_Translate_Language $language, array $options ) {
@@ -37,12 +46,19 @@ class Anchor_Translate_Response {
         $this->lock       = new Anchor_Translate_Page_Lock( $language->get_current(), Anchor_Translate_Request::url() );
         $buyer            = new Anchor_Translate_Phrase_Buyer( $language->get_default(), [ $this->lock, 'claim' ] );
         $this->translator = new Anchor_Translate_Page_Translator( $language, $buyer, $options );
+        add_filter( 'nocache_headers', [ $this, 'note_nocache' ] );
+    }
+
+    /** Before WordPress 6.8 the headers it sends for private pages do not say so; the call itself does. */
+    public function note_nocache( $headers ) {
+        $this->nocache = $this->nocache || ! self::$own_nocache;
+        return $headers;
     }
 
     public function start(): void {
         // Not flushable, so a theme that "flushes early" cannot send half a page untranslated. Removable,
         // because file downloads throw every buffer away.
-        $this->open  = ob_start( [ $this, 'buffer_closed' ], 0, PHP_OUTPUT_HANDLER_CLEANABLE | PHP_OUTPUT_HANDLER_REMOVABLE );
+        $this->open  = ob_start( [ $this, 'buffer_closed' ], self::MAX_BYTES, PHP_OUTPUT_HANDLER_CLEANABLE | PHP_OUTPUT_HANDLER_REMOVABLE );
         $this->level = ob_get_level();
         add_action( 'shutdown', [ $this, 'finish' ], self::PRIORITY );
     }
@@ -55,24 +71,43 @@ class Anchor_Translate_Response {
                 return; // A buffer that cannot be closed: PHP closes it, then ours, after shutdown.
             }
         }
-        if ( ! $this->open ) {
+        if ( ! $this->open || $this->passing ) {
             Anchor_Translate_Request::restore();
             return;
         }
         $this->taking = true;
         $html         = (string) ob_get_clean();
-        echo $this->output( $html, false, ! headers_sent() ); // phpcs:ignore WordPress.Security.EscapeOutput -- the page itself.
+        $net          = new Anchor_Translate_Safety_Net( $html, Anchor_Translate_Request::url() );
+        $net->open();
+        $out = $this->output( $html, false, ! headers_sent() );
+        $net->close();
+        echo $out; // phpcs:ignore WordPress.Security.EscapeOutput -- the page itself.
     }
 
     /**
-     * Output callback. Only does something when other code closed our buffer. PHP forbids buffering in here,
-     * which an HTTP request may use, so nothing is bought.
+     * Output callback: other code closed our buffer, or it is full. PHP forbids buffering in here, which an
+     * HTTP request may use, so nothing is bought.
      */
     public function buffer_closed( string $html, int $phase ): string {
         if ( $phase & PHP_OUTPUT_HANDLER_FINAL ) {
             $this->open = false;
         }
-        if ( $this->taking || ( $phase & PHP_OUTPUT_HANDLER_CLEAN ) ) {
+        if ( $this->taking ) {
+            return $html;
+        }
+        if ( $phase & PHP_OUTPUT_HANDLER_CLEAN ) {
+            // Thrown away for good: whatever is printed instead goes out in English under this address.
+            if ( ! $this->open && ! headers_sent() ) {
+                self::prevent_caching();
+            }
+            return $html;
+        }
+        if ( $this->passing || ! ( $phase & PHP_OUTPUT_HANDLER_FINAL ) ) {
+            // A long download, or a page far too large to translate. Keep nothing in memory.
+            if ( ! $this->passing && ! headers_sent() && $this->is_html() ) {
+                self::prevent_caching();
+            }
+            $this->passing = true;
             return $html;
         }
         $this->personal = true;
@@ -145,9 +180,25 @@ class Anchor_Translate_Response {
      * the visitor: the clients are medical and dental, and a name must never leave the site.
      */
     public function cache_only(): bool {
-        return $this->personal
+        if ( $this->looks_personal() ) {
+            return true;
+        }
+        /**
+         * Whether this page may hold something about the visitor, so that nothing on it is sent to Google.
+         * For plugins that show personal content on an ordinary-looking URL. Only asked when nothing else marked
+         * the page, so it can add protection but never take it away.
+         *
+         * @param bool $personal Default false.
+         */
+        return (bool) apply_filters( 'anchor_translate_is_personal', false );
+    }
+
+    private function looks_personal(): bool {
+        return $this->personal || $this->nocache
             || self::is_personal_request()
             || is_user_logged_in()
+            // A visitor's first request may start a session that says nothing yet, as some themes always do.
+            || ( ! empty( $_SESSION ) && isset( $_COOKIE[ session_name() ] ) )
             || is_search() || is_404() || is_preview() || is_customize_preview()
             || $this->is_personal_response();
     }
@@ -191,10 +242,14 @@ class Anchor_Translate_Response {
         $start = ltrim( substr( $html, 0, 1000 ), "\xEF\xBB\xBF \t\r\n" );
         return $status < 500
             && ( $status < 300 || $status >= 400 )
-            && 'text/html' === strtolower( trim( explode( ';', $content_type )[0] ) )
+            && $this->is_html( $content_type )
             && ! array_diff( array_map( 'strtolower', $this->header_values( 'content-encoding' ) ), [ 'identity' ] )
             // Plugins answer with JSON or plain text and forget to say so. Gzipped bytes end up here too.
             && ( '<' === substr( $start, 0, 1 ) || false !== stripos( $html, '<html' ) );
+    }
+
+    private function is_html( ?string $content_type = null ): bool {
+        return 'text/html' === strtolower( trim( explode( ';', $content_type ?? $this->content_type() )[0] ) );
     }
 
     private function content_type(): string {
@@ -228,8 +283,10 @@ class Anchor_Translate_Response {
     }
 
     /** For the host's cache, the browser and page-cache plugins, which look at the constant. */
-    private static function prevent_caching(): void {
+    public static function prevent_caching(): void {
+        self::$own_nocache = true;
         nocache_headers();
+        self::$own_nocache = false;
         if ( ! defined( 'DONOTCACHEPAGE' ) ) {
             define( 'DONOTCACHEPAGE', true );
         }

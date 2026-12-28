@@ -70,7 +70,7 @@ class Anchor_Translate_Module {
 
     public static function load_includes(): void {
         $dir = __DIR__ . '/includes/';
-        foreach ( [ 'schema', 'phrase-store', 'spend-ledger', 'segment', 'phrase-buyer', 'request', 'language', 'page-translator', 'page-lock', 'missing-notice', 'redirects', 'response', 'cache-purger', 'legacy', 'shortcode' ] as $name ) {
+        foreach ( [ 'schema', 'phrase-store', 'spend-ledger', 'segment', 'phrase-buyer', 'request', 'language', 'page-translator', 'page-lock', 'missing-notice', 'redirects', 'private-visit', 'memory', 'safety-net', 'response', 'cache-purger', 'legacy', 'shortcode' ] as $name ) {
             require_once $dir . 'class-' . $name . '.php';
         }
     }
@@ -91,6 +91,7 @@ class Anchor_Translate_Module {
         add_action( 'init', [ $this, 'schedule_prune' ] );
         add_action( Anchor_Translate_Schema::CRON_HOOK, [ Anchor_Translate_Phrase_Store::class, 'prune' ] );
         $this->purger->hook();
+        ( new Anchor_Translate_Private_Visit() )->hook();
 
         // REST_REQUEST is not defined this early; /es/wp-json/ is sent to its real address below.
         if ( is_admin() || wp_doing_ajax() || wp_doing_cron() || isset( $_GET['rest_route'] ) || ( defined( 'WP_CLI' ) && WP_CLI ) ) { // phpcs:ignore WordPress.Security.NonceVerification

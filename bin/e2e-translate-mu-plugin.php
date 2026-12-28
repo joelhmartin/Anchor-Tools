@@ -51,6 +51,37 @@ add_shortcode( 'e2e_translate_form', static function () {
 	return '<form method="post"><input name="visitor_name"><button>Send it</button></form><p id="last">' . esc_html( get_option( 'e2e_translate_saved', '' ) ) . '</p>';
 } );
 
+// Booking forms that redirect to a clean URL and show the message there: one kept in a transient named by the
+// plugin's own cookie (sent to admin-post.php), one in a PHP session.
+add_shortcode( 'e2e_translate_booking', static function () {
+	$message = get_transient( 'e2e_flash_' . sanitize_key( $_COOKIE['e2e_flash'] ?? '' ) );
+	$fields  = '<input name="visitor_name"><input type="hidden" name="redirect_to" value="' . esc_url( get_permalink() ) . '">';
+	return '<p id="flash">' . esc_html( $message ?: ( $_SESSION['e2e_flash'] ?? 'Nothing booked yet' ) ) . '</p>'
+		. '<form id="by-cookie" method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="e2e_translate_book">' . $fields . '<button>Book it</button></form>'
+		. '<form id="by-session" method="post"><input type="hidden" name="e2e_session" value="1">' . $fields . '<button>Book by session</button></form>';
+} );
+$e2e_book = static function () {
+	$message = 'Thank you ' . sanitize_text_field( wp_unslash( $_POST['visitor_name'] ) ) . ', we booked your root canal';
+	if ( isset( $_POST['e2e_session'] ) ) {
+		$_SESSION['e2e_flash'] = $message;
+	} else {
+		$key = strtolower( wp_generate_password( 12, false ) );
+		set_transient( 'e2e_flash_' . $key, $message, 60 );
+		setcookie( 'e2e_flash', $key, 0, '/' );
+	}
+	wp_safe_redirect( wp_unslash( $_POST['redirect_to'] ) );
+	exit;
+};
+add_action( 'admin_post_nopriv_e2e_translate_book', $e2e_book );
+add_action( 'init', static function () use ( $e2e_book ) {
+	if ( isset( $_POST['e2e_session'] ) || isset( $_COOKIE[ session_name() ] ) ) {
+		session_start();
+	}
+	if ( isset( $_POST['e2e_session'] ) ) {
+		$e2e_book();
+	}
+} );
+
 add_action( 'template_redirect', static function () {
 	if ( is_page( 'translate-offsite' ) ) {
 		wp_redirect( 'https://partner.example/landing/?from=us', 307 ); // phpcs:ignore WordPress.Security.SafeRedirect

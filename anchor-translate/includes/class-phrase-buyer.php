@@ -87,6 +87,7 @@ class Anchor_Translate_Phrase_Buyer {
         $found   = [];
         $missing = [];
         foreach ( $segments as $key => $segment ) {
+            Anchor_Translate_Memory::check();
             if ( ! $segment->translatable() ) {
                 continue;
             }
@@ -113,6 +114,7 @@ class Anchor_Translate_Phrase_Buyer {
         }
         $have = Anchor_Translate_Phrase_Store::get_many( array_map( 'strval', array_keys( $wanted ) ), $lang );
         foreach ( $have as $wire => $translation ) {
+            Anchor_Translate_Memory::check();
             if ( null !== $wanted[ $wire ]->decode( $translation ) ) {
                 continue;
             }
@@ -171,6 +173,7 @@ class Anchor_Translate_Phrase_Buyer {
             $this->reread( $wanted, $lang );
         }
         foreach ( $batches as $batch ) {
+            Anchor_Translate_Memory::check();
             $now = self::fresh_breaker();
             if ( $this->blocked || ( $now && $now['open'] ) ) {
                 $this->blocked = true;

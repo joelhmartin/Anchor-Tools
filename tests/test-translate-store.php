@@ -290,6 +290,49 @@ class Test_Translate_Store extends Anchor_Translate_TestCase {
 		$this->assertSame( 5000, Anchor_Translate_Spend_Ledger::warm_remaining() );
 	}
 
+	public function test_an_active_site_gets_the_whole_pool_once_when_it_upgrades() {
+		global $wpdb;
+		update_option( 'anchor_translate_options', [ 'enabled' => true ], false );
+		$this->old_option( 700, 12 );
+		Anchor_Translate_Schema::maybe_install();
+		$this->assertSame( 700, Anchor_Translate_Spend_Ledger::spent_today() );
+		$this->assertSame( Anchor_Translate_Spend_Ledger::WARM_ALLOWANCE, Anchor_Translate_Spend_Ledger::warm_remaining() );
+
+		$wpdb->query( 'UPDATE ' . Anchor_Translate_Schema::ledger_table() . " SET chars = 0 WHERE bucket = 'warm'" );
+		Anchor_Translate_Schema::maybe_install();
+		update_option( Anchor_Translate_Schema::VERSION_OPTION, 'older', false ); // A later schema change.
+		Anchor_Translate_Schema::maybe_install();
+		$this->old_option( 700, 12 ); // Another request that had read the old option already.
+		Anchor_Translate_Schema::maybe_install();
+		$this->assertSame( 0, Anchor_Translate_Spend_Ledger::warm_remaining() );
+	}
+
+	public function test_an_active_site_that_never_spent_anything_gets_the_pool_too() {
+		update_option( 'anchor_translate_options', [ 'enabled' => true ], false );
+		delete_option( 'anchor_translate_budget' );
+		delete_option( Anchor_Translate_Schema::VERSION_OPTION );
+		Anchor_Translate_Schema::maybe_install();
+		$this->assertSame( Anchor_Translate_Spend_Ledger::WARM_ALLOWANCE, Anchor_Translate_Spend_Ledger::warm_remaining() );
+	}
+
+	public function test_simultaneous_first_requests_after_an_upgrade_agree() {
+		global $wpdb;
+		$tables = Anchor_Translate_Schema::phrase_table() . ', ' . Anchor_Translate_Schema::ledger_table();
+		$wpdb->query( "DROP TABLE IF EXISTS $tables" );
+		update_option( 'anchor_translate_options', [ 'enabled' => true ], false );
+		$this->old_option( 700, 12 );
+		$wpdb->query( 'COMMIT' );
+		$results = $this->run_workers( array_fill( 0, 6, [ __DIR__ . '/translate-reserve-worker.php', '20000', '1000', 'install' ] ) );
+		$left    = [ Anchor_Translate_Spend_Ledger::spent_today(), Anchor_Translate_Spend_Ledger::warm_remaining() ];
+		foreach ( [ 'anchor_translate_options', 'anchor_translate_budget' ] as $option ) {
+			delete_option( $option );
+		}
+		$wpdb->query( 'DELETE FROM ' . Anchor_Translate_Schema::ledger_table() );
+		$wpdb->query( 'COMMIT' );
+		$this->assertSame( array_fill( 0, 6, gmdate( 'Y-m-d' ) ), $results );
+		$this->assertSame( [ 6700, Anchor_Translate_Spend_Ledger::WARM_ALLOWANCE ], $left );
+	}
+
 	public function test_failed_carry_over_keeps_the_old_option_and_retries() {
 		$this->old_option( 700, 5000 );
 		$break = static function ( $query ) {

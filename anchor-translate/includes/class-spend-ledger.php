@@ -112,7 +112,7 @@ class Anchor_Translate_Spend_Ledger {
         return self::filtered( 'anchor_translate_daily_character_limit', self::DEFAULT_LIMIT );
     }
 
-    private static function allowance(): int {
+    public static function allowance(): int {
         return self::filtered( 'anchor_translate_warm_allowance', self::WARM_ALLOWANCE );
     }
 

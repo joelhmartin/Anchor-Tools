@@ -27,6 +27,7 @@ $at_page = static function ( $slug, $title, $content, $type = 'page' ) {
 
 $at_page( 'translate-basic', 'Our clinic', '[anchor_translate_switcher style="text"]<p id="hello">Call <strong>today</strong> for a free visit</p><p><a id="next" href="/translate-form/">Write to us</a></p>' );
 $at_page( 'translate-form', 'Write to us', '[e2e_translate_form]' );
+$at_page( 'translate-booking', 'Book a visit', '[e2e_translate_booking]' );
 $at_page( 'translate-offsite', 'Partner', 'Never seen' );
 $at_page( 'translate-unclosed', 'Open buffer', '<p id="hello">Still complete</p>' );
 $at_page( 'translate-exit', 'Own template', 'Never seen' );

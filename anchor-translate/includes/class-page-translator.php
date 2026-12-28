@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 require_once __DIR__ . '/class-request.php';
 require_once __DIR__ . '/class-html-reader.php';
 require_once __DIR__ . '/class-page-scan.php';
+require_once __DIR__ . '/class-memory.php';
 
 class Anchor_Translate_Page_Translator {
 
@@ -32,7 +33,7 @@ class Anchor_Translate_Page_Translator {
      * @return array{html: string, missing: int, total: int, blocked: bool, failed: bool}
      *         total: pieces with something to translate. missing: those left in the original language.
      *         blocked: buying them was refused or failed. Missing without blocked is a normal, final state.
-     *         failed: something broke and the page is as it came.
+     *         failed: something broke, or the page is too large for the memory there is: it is as it came.
      */
     public function translate( string $html, string $lang, bool $cache_only ): array {
         $unchanged = [ 'html' => $html, 'missing' => 0, 'total' => 0, 'blocked' => false, 'failed' => false ];
@@ -40,10 +41,16 @@ class Anchor_Translate_Page_Translator {
             return $unchanged;
         }
         try {
-            return $this->rebuild( $html, $lang, $cache_only );
+            wp_raise_memory_limit( 'anchor_translate' ); // Filter: anchor_translate_memory_limit.
+            if ( ! Anchor_Translate_Memory::fits( $html ) ) {
+                throw new RuntimeException( 'Not enough memory to translate this page.' );
+            }
+            return Anchor_Translate_Memory::guard( $html, function () use ( $html, $lang, $cache_only ) {
+                return $this->rebuild( $html, $lang, $cache_only );
+            } );
         } catch ( Throwable $e ) {
             if ( class_exists( 'Anchor_Schema_Logger' ) ) {
-                Anchor_Schema_Logger::log( 'translate:page', [ 'error' => get_class( $e ) ] );
+                Anchor_Schema_Logger::log( 'translate:page', [ 'error' => get_class( $e ), 'bytes' => strlen( $html ) ] );
             }
             return [ 'missing' => 1, 'total' => 1, 'failed' => true ] + $unchanged;
         }
@@ -106,10 +113,12 @@ class Anchor_Translate_Page_Translator {
         $segments = [];
         $marks    = [];
         foreach ( self::mark( $html, $scan ) as $i => [ $source, $marked ] ) {
+            Anchor_Translate_Memory::check();
             $segments[ 'run' . $i ] = Anchor_Translate_Segment::encode( $source, $preserve );
             $marks[ $i ]            = $marked;
         }
         foreach ( $scan->attributes as $i => [ , , $value ] ) {
+            Anchor_Translate_Memory::check();
             $segments[ 'attribute' . $i ] = $plain( $value );
         }
         foreach ( $scan->titles as $i => [ , , $text ] ) {
@@ -129,14 +138,13 @@ class Anchor_Translate_Page_Translator {
      * same bytes elsewhere (in another attribute, inside <code>). Attributes are not sent, so nothing about
      * what is bought changes.
      *
-     * @return array run number => [ marked source, [ marked tag => [ offset, original tag ] ] ]
+     * @return iterable run number => [ marked source, [ marked tag => [ offset, original tag ] ] ]
      */
-    private static function mark( string $html, Anchor_Translate_Page_Scan $scan ): array {
+    private static function mark( string $html, Anchor_Translate_Page_Scan $scan ): iterable {
         $name    = ' data-at' . bin2hex( random_bytes( 6 ) ) . '="';
         $offsets = array_keys( $scan->tags );
         sort( $offsets );
 
-        $out  = [];
         $next = 0;
         foreach ( $scan->runs as $i => [ $start, $end ] ) {
             while ( $next < count( $offsets ) && $offsets[ $next ] < $start ) {
@@ -155,9 +163,8 @@ class Anchor_Translate_Page_Translator {
                 $marked[ $mark ] = [ $offset, $tag ];
                 $at              = $offset + strlen( $tag );
             }
-            $out[ $i ] = [ $source . substr( $html, $at, $end - $at ), $marked ];
+            yield $i => [ $source . substr( $html, $at, $end - $at ), $marked ];
         }
-        return $out;
     }
 
     /** Put translations and changed tags into the original bytes. */
@@ -193,6 +200,7 @@ class Anchor_Translate_Page_Translator {
 
         $edits = [];
         foreach ( $tags as $start => $tag ) {
+            Anchor_Translate_Memory::check();
             if ( ! $tag['set'] ) {
                 continue;
             }
@@ -225,6 +233,7 @@ class Anchor_Translate_Page_Translator {
     private static function sentences( string $html, array $runs, array $found, array $marks, array &$edits ): array {
         $out = [];
         foreach ( $runs as $i => [ $start, $end ] ) {
+            Anchor_Translate_Memory::check();
             if ( ! isset( $found[ 'run' . $i ] ) ) {
                 continue;
             }

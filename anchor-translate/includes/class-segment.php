@@ -52,6 +52,10 @@ class Anchor_Translate_Segment {
     private $suffix   = '';
     /** @var array Tokens between prefix and suffix: text, keep (preserved phrase), atom, open, close. */
     private $items    = [];
+    /** @var string The finished items, serialised: a page has thousands, and as arrays they take five times the memory. */
+    private $packed   = '';
+    private $has_words = false;
+    private $leaf      = false;
 
     /** Inline HTML as it appears in the page. decode() returns HTML. */
     public static function encode( string $html, array $preserve ): self {
@@ -60,6 +64,7 @@ class Anchor_Translate_Segment {
             try {
                 $segment->parse( $html );
                 $segment->build( $preserve );
+                $segment->pack();
             } catch ( UnexpectedValueException $e ) {
                 return new self( false );
             }
@@ -77,6 +82,7 @@ class Anchor_Translate_Segment {
             try {
                 $segment->items = [ [ 't' => 'text', 'text' => $text, 'raw' => $text ] ];
                 $segment->build( $preserve );
+                $segment->pack();
             } catch ( UnexpectedValueException $e ) {
                 return new self( true );
             }
@@ -89,23 +95,28 @@ class Anchor_Translate_Segment {
     }
 
     public function translatable(): bool {
-        foreach ( $this->items as $item ) {
-            if ( ! empty( $item['letters'] ) ) {
-                return true;
-            }
-        }
-        return false;
+        return $this->has_words;
+    }
+
+    private function pack(): void {
+        $this->leaf   = $this->balanced && 1 === count( $this->items ) && 'text' === $this->items[0]['t'];
+        $this->packed = serialize( $this->items ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions -- never leaves this object.
+        $this->items  = [];
+    }
+
+    private function items(): array {
+        return '' === $this->packed ? [] : unserialize( $this->packed, [ 'allowed_classes' => false ] ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions
     }
 
     /** One run of text and nothing else: its translation cannot be structurally wrong. */
     public function is_leaf(): bool {
-        return $this->balanced && 1 === count( $this->items ) && 'text' === $this->items[0]['t'];
+        return $this->leaf;
     }
 
     /** @return self[] The text runs that can be bought on their own, unique by wire. */
     public function runs(): array {
         $runs = [];
-        foreach ( $this->items as $item ) {
+        foreach ( $this->items() as $item ) {
             if ( ! empty( $item['letters'] ) ) {
                 $run                = self::plain( $item['text'], [] );
                 $runs[ $run->wire ] = $run;
@@ -142,7 +153,7 @@ class Anchor_Translate_Segment {
 
     private function render( array $translations, bool $as_wire ): ?string {
         $out = '';
-        foreach ( $this->items as $item ) {
+        foreach ( $this->items() as $item ) {
             if ( 'text' !== $item['t'] ) {
                 $out .= $item[ $as_wire ? 'wire' : 'html' ];
                 continue;
@@ -179,7 +190,7 @@ class Anchor_Translate_Segment {
     private function read( string $translated ): ?string {
         if ( $this->is_leaf() ) {
             $text = self::response_text( $translated );
-            $item = $this->items[0];
+            $item = $this->items()[0];
             return '' === $text ? null : $this->prefix . $this->out( $item['lead'] . $text . $item['trail'] ) . $this->suffix;
         }
         $body = $this->match( self::trim_text( $translated ) );
@@ -189,7 +200,7 @@ class Anchor_Translate_Segment {
     /** Strict decode: every placeholder exactly once, on its own element name, properly nested. */
     private function match( string $translated ): ?string {
         $by_id = [];
-        foreach ( $this->items as $item ) {
+        foreach ( $this->items() as $item ) {
             if ( isset( $item['id'] ) ) {
                 $by_id[ $item['id'] ] = $item;
             }
@@ -384,7 +395,8 @@ class Anchor_Translate_Segment {
         }
         $this->split_text( self::sort_phrases( $preserve ) );
 
-        if ( ! $this->translatable() ) {
+        $this->has_words = (bool) array_filter( array_column( $this->items, 'letters' ) );
+        if ( ! $this->has_words ) {
             $this->items = [];
             return;
         }

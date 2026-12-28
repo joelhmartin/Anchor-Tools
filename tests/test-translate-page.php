@@ -85,6 +85,45 @@ class Test_Translate_Page extends Anchor_Translate_TestCase {
 		$this->assert_only_lang_changes( '<html lang="en-US"><body><p>Before</p>' . $script . '<p>After</p></body></html>' );
 	}
 
+	public function test_the_memory_estimate_is_enough_and_not_absurd() {
+		if ( ! function_exists( 'memory_reset_peak_usage' ) ) {
+			$this->markTestSkipped( 'Needs PHP 8.2 to measure.' );
+		}
+		$this->upper();
+		foreach ( [
+			'prose'  => '<div class="card c%1$d"><h2>Heading number %1$d here</h2><p>Some <strong>bold</strong> text %1$d with a <a href="/page-%1$d/">link</a> and more words.</p></div>',
+			'links'  => '<li id="m%1$d" class="menu-item"><a href="/p%1$d/">Item %1$d</a></li>',
+			'images' => '<img src="/i%1$d.jpg" alt="Photo %1$d of us" title="Title %1$d">',
+			'text'   => '<p>' . str_repeat( 'Sentence %1$d with quite a lot of words in it. ', 40 ) . '</p>',
+		] as $kind => $block ) {
+			$html = '<!DOCTYPE html><html lang="en"><body>';
+			for ( $i = 0; strlen( $html ) < 60000; $i++ ) {
+				$html .= sprintf( $block, $i );
+			}
+			$before = memory_get_usage();
+			memory_reset_peak_usage();
+			$this->translator()->translate( $html . '</body></html>', 'es', false );
+			$used = memory_get_peak_usage() - $before;
+			$this->assertGreaterThan( $used, Anchor_Translate_Memory::needs( $html ), $kind );
+			$this->assertLessThan( 4 * $used, Anchor_Translate_Memory::needs( $html ), $kind );
+		}
+	}
+
+	public function test_hidden_form_fields_that_name_a_page_keep_the_language() {
+		$this->identity();
+		$fields = [
+			'<input type="hidden" name="_wp_http_referer" value="/contact/?a=1&amp;b=2">' => '<input type="hidden" name="_wp_http_referer" value="/es/contact/?a=1&amp;b=2">',
+			'<input type="hidden" name="redirect_to" value="http://example.org/event/x/" />' => '<input type="hidden" name="redirect_to" value="http://example.org/es/event/x/" />',
+		];
+		foreach ( [ 'name="redirect_to" value="https://partner.example/"', 'name="redirect_to" value="/wp-admin/"', 'name="redirect_to" value="refresh"', 'name="redirect_to" value=""', 'name="other" value="/contact/"' ] as $kept ) {
+			$fields[ '<input type="hidden" ' . $kept . '>' ] = '<input type="hidden" ' . $kept . '>';
+		}
+		$fields['<input type="text" name="redirect_to" value="/contact/">'] = '<input type="text" name="redirect_to" value="/contact/">';
+		foreach ( $fields as $from => $to ) {
+			$this->assertStringContainsString( $to, $this->translator()->translate( '<html><body><form><p>Name</p>' . $from . '</form></body></html>', 'es', false )['html'] );
+		}
+	}
+
 	public function test_block_text_and_attributes_are_translated() {
 		$this->upper();
 		$out = $this->translator()->translate( $this->fixture( 'coverage' ), 'es', false )['html'];

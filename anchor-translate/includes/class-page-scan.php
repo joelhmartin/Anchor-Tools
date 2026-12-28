@@ -44,6 +44,9 @@ class Anchor_Translate_Page_Scan {
 
     const META_TEXT = [ 'description', 'og:description', 'og:title', 'twitter:description', 'twitter:title' ];
 
+    /** Hidden fields that say where to go after a form: wp_nonce_field()'s and the one WordPress uses itself. */
+    const RETURN_FIELDS = [ '_wp_http_referer', 'redirect_to' ];
+
     /** @var array start => [ 'src' => opening tag bytes, 'set' => [ attribute => new value ] ] */
     public $tags = [];
     /** @var array [ tag start, attribute, decoded value ] */
@@ -94,6 +97,7 @@ class Anchor_Translate_Page_Scan {
     /** Where the reader stops early (a truncated document), the rest is simply never noted. */
     private function read(): void {
         while ( $this->reader->next_token() ) {
+            Anchor_Translate_Memory::check();
             $type = $this->reader->get_token_type();
             if ( '#text' !== $type && '#tag' !== $type ) {
                 continue; // Comments and the like neither start nor end a sentence.
@@ -323,11 +327,17 @@ class Anchor_Translate_Page_Scan {
             $this->base  = WP_Http::make_absolute_url( $this->value( 'href' ), $this->base );
         }
         $attribute = [ 'a' => 'href', 'area' => 'href', 'form' => 'action' ][ $name ] ?? null;
+        if ( 'input' === $name && 'hidden' === strtolower( (string) $this->value( 'type' ) ) && in_array( $this->value( 'name' ), self::RETURN_FIELDS, true )
+            && preg_match( '#^(?:https?://|/(?!/))#i', (string) $this->value( 'value' ) ) ) {
+            $attribute = 'value'; // A page address, not a keyword such as "refresh".
+        }
         $url       = $attribute ? $this->value( $attribute ) : null;
         if ( null === $url || '' === $url || in_array( 'anchor-translate-link', preg_split( '/[ \t\r\n\f]+/', (string) $this->value( 'class' ) ), true ) ) {
             return;
         }
-        $localized = ( $this->localize )( $url, $this->base );
+        // A form handler may expect a whole address where it was given one.
+        $whole     = 'value' === $attribute && '/' !== $url[0];
+        $localized = ( $this->localize )( $url, $whole ? '' : $this->base );
         if ( $localized !== $url ) {
             $this->tag( $start, $end );
             $this->tags[ $start ]['set'][ $attribute ] = $localized;

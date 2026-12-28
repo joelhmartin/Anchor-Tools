@@ -125,6 +125,14 @@ class Test_Translate_Purge extends Anchor_Translate_TestCase {
 		$this->assertSame( [], $kinsta->calls );
 	}
 
+	public function test_kinstas_own_switch_for_post_changes_is_respected() {
+		$kinsta = $this->kinsta();
+		update_option( 'kinsta_kmp_cache_autopurge', [ 'wp_post_controller' => false ] );
+		self::factory()->post->create();
+		$this->purger->flush();
+		$this->assertSame( [], $kinsta->calls );
+	}
+
 	public function test_a_settings_change_purges_pages_but_never_the_object_cache() {
 		$kinsta = $this->kinsta();
 		wp_cache_set( 'canary', 'alive', 'at_test' );

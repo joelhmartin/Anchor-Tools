@@ -54,6 +54,27 @@ test('a form on /es/ saves, says thank you, and the name never goes to Google', 
   expect(await googleText(request)).not.toContain('Jane Doe');
 });
 
+for (const form of ['by-cookie', 'by-session']) {
+  test(`after a form that redirects (${form}), nothing about the visitor goes to Google`, async ({ page, context, request }) => {
+    await page.goto('/es/translate-booking/');
+    await acceptConsentBanner(page);
+    await page.fill(`#${form} [name="visitor_name"]`, 'Maria Testperson');
+    await page.locator(`#${form} button`).click();
+    await expect(page.locator('#flash')).toHaveText('Thank you Maria Testperson, we booked your root canal');
+    await expect(page).toHaveURL(/\/es\/translate-booking\/$/);
+    expect(await googleText(request)).not.toContain('Maria');
+
+    const cookie = (await context.cookies()).find(({ name }) => name === 'anchor_translate_private');
+    expect(cookie).toMatchObject({ value: '1', httpOnly: true, sameSite: 'Lax' });
+    if (form === 'by-session') {
+      await context.clearCookies({ name: 'anchor_translate_private' });
+      await page.reload();
+      await expect(page.locator('#flash')).toContainText('Maria');
+      expect(await googleText(request)).not.toContain('Maria');
+    }
+  });
+}
+
 test('a missing page stays a 404', async ({ request }) => {
   expect((await get(request, '/es/translate-no-such-page/')).status()).toBe(404);
 });

@@ -522,26 +522,37 @@ if ( ! function_exists( 'anchor_tools_library_clear_events' ) ) {
 }
 
 /**
- * Translate: unschedule the daily phrase clean-up when the module is switched off (literal hook name, so no module
- * code is needed while it is off) and on plugin deactivation. The module re-schedules it on the next load once on.
+ * Translate: when the module is switched off or the plugin deactivated, unschedule the daily phrase clean-up and purge
+ * the page caches, which would go on serving /es/ pages and hreflang links. Literal names and one file, so the module
+ * itself is not loaded while it is off. The module re-schedules the clean-up on the next load once on.
  */
-if ( ! function_exists( 'anchor_tools_translate_clear_prune' ) ) {
-    function anchor_tools_translate_clear_prune() {
+if ( ! function_exists( 'anchor_tools_translate_stopped' ) ) {
+    function anchor_tools_translate_stopped() {
         wp_clear_scheduled_hook( 'anchor_translate_prune_phrases' );
+        $options = (array) get_option( 'anchor_translate_options', array() );
+        if ( ! empty( $options['enabled'] ) && ! has_action( 'shutdown', 'anchor_tools_translate_purge_pages' ) ) {
+            // At the end of the request: before it, the plugin still counts as active and a visit would fill the cache again.
+            add_action( 'shutdown', 'anchor_tools_translate_purge_pages' );
+        }
+    }
+
+    function anchor_tools_translate_purge_pages() {
+        require_once ANCHOR_TOOLS_PLUGIN_DIR . 'anchor-translate/includes/class-cache-purger.php';
+        Anchor_Translate_Cache_Purger::purge_everything();
     }
 
     /**
      * @param mixed $old_value Previous settings.
      * @param mixed $value     New settings.
      */
-    function anchor_tools_translate_maybe_clear_prune( $old_value, $value ) {
+    function anchor_tools_translate_maybe_stopped( $old_value, $value ) {
         if ( ! empty( $old_value['modules']['translate'] ) && empty( $value['modules']['translate'] ) ) {
-            anchor_tools_translate_clear_prune();
+            anchor_tools_translate_stopped();
         }
     }
 
-    add_action( 'update_option_' . Anchor_Schema_Admin::OPTION_KEY, 'anchor_tools_translate_maybe_clear_prune', 10, 2 );
-    register_deactivation_hook( ANCHOR_TOOLS_PLUGIN_FILE, 'anchor_tools_translate_clear_prune' );
+    add_action( 'update_option_' . Anchor_Schema_Admin::OPTION_KEY, 'anchor_tools_translate_maybe_stopped', 10, 2 );
+    register_deactivation_hook( ANCHOR_TOOLS_PLUGIN_FILE, 'anchor_tools_translate_stopped' );
 }
 
 /**

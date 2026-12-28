@@ -43,7 +43,7 @@ class Anchor_Translate_Module {
         add_action( 'update_option_' . self::OPTION_KEY, [ $this, 'on_options_updated' ], 10, 2 );
         add_action( 'add_option_' . self::OPTION_KEY, [ $this, 'on_options_added' ], 10, 2 );
 
-        ( new Anchor_Translate_Admin( $this->supported(), $this->purger ) )->hook();
+        ( new Anchor_Translate_Admin( $this->supported() ) )->hook();
 
         if ( ! $this->supported() ) {
             add_action( 'admin_notices', [ $this, 'print_unsupported_notice' ] );
@@ -157,6 +157,6 @@ class Anchor_Translate_Module {
         if ( ! $is_enabled ) {
             wp_clear_scheduled_hook( Anchor_Translate_Schema::CRON_HOOK );
         }
-        $this->purger->purge_everything();
+        Anchor_Translate_Cache_Purger::purge_everything();
     }
 }

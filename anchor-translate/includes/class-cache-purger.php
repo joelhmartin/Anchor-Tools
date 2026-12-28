@@ -110,8 +110,11 @@ class Anchor_Translate_Cache_Purger {
         $purge->send_cache_purge_request( $path, $request );
     }
 
-    /** Every page, for a settings change. Uses the page-only calls: the "purge all" ones also empty the object cache. */
-    public function purge_everything(): void {
+    /**
+     * Every page, for a settings change. Uses the page-only calls: the "purge all" ones also empty the object cache.
+     * Needs nothing else of this module: anchor-tools.php calls it when the module is switched off.
+     */
+    public static function purge_everything(): void {
         $kinsta = self::kinsta();
         if ( $kinsta && method_exists( $kinsta, 'purge_complete_site_cache' ) ) {
             $kinsta->purge_complete_site_cache();

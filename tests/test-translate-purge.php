@@ -133,10 +133,41 @@ class Test_Translate_Purge extends Anchor_Translate_TestCase {
 		$this->assertSame( [], $kinsta->calls );
 	}
 
+	/** The settings as WordPress announces them, then the end of that request. */
+	private function modules( array $old, array $new ): void {
+		remove_all_actions( 'shutdown' );
+		do_action( 'update_option_' . Anchor_Schema_Admin::OPTION_KEY, [ 'modules' => $old ], [ 'modules' => $new ], Anchor_Schema_Admin::OPTION_KEY );
+	}
+
+	public function test_switching_the_module_off_or_deactivating_the_plugin_purges_all_pages() {
+		$kinsta = $this->kinsta();
+		update_option( 'anchor_translate_options', [ 'enabled' => true ], false );
+		$this->modules( [ 'translate' => true ], [ 'translate' => false ] );
+		$this->assertSame( [], $kinsta->calls, 'Once the setting has taken effect.' );
+		do_action( 'shutdown' );
+		$this->assertSame( [ 'site', 'cdn' ], $kinsta->calls );
+
+		remove_all_actions( 'shutdown' );
+		do_action( 'deactivate_' . plugin_basename( ANCHOR_TOOLS_PLUGIN_FILE ) );
+		do_action( 'shutdown' );
+		$this->assertSame( [ 'site', 'cdn', 'site', 'cdn' ], $kinsta->calls );
+	}
+
+	public function test_nothing_is_purged_when_there_was_nothing_to_purge() {
+		$kinsta = $this->kinsta();
+		update_option( 'anchor_translate_options', [ 'enabled' => true ], false );
+		$this->modules( [ 'translate' => true ], [ 'translate' => true, 'blocks' => false ] );
+		do_action( 'shutdown' );
+		update_option( 'anchor_translate_options', [ 'enabled' => false ], false );
+		$this->modules( [ 'translate' => true ], [] );
+		do_action( 'shutdown' );
+		$this->assertSame( [], $kinsta->calls );
+	}
+
 	public function test_a_settings_change_purges_pages_but_never_the_object_cache() {
 		$kinsta = $this->kinsta();
 		wp_cache_set( 'canary', 'alive', 'at_test' );
-		$this->purger->purge_everything();
+		Anchor_Translate_Cache_Purger::purge_everything();
 		$this->assertSame( [ 'site', 'cdn' ], $kinsta->calls );
 		$id = self::factory()->post->create();
 		wp_update_post( [ 'ID' => $id, 'post_title' => 'x' ] );

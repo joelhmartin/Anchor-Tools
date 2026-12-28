@@ -21,12 +21,6 @@ class Anchor_Translate_Admin_Actions {
     /** Transient prefix, followed by the user ID. */
     const NOTICE = 'anchor_translate_notice_';
 
-    private $purger;
-
-    public function __construct( Anchor_Translate_Cache_Purger $purger ) {
-        $this->purger = $purger;
-    }
-
     public function hook(): void {
         add_action( 'admin_post_' . self::TEST, [ $this, 'test_api' ] );
         add_action( 'admin_post_' . self::CLEANUP, [ $this, 'deactivate_cleanup' ] );
@@ -145,7 +139,7 @@ class Anchor_Translate_Admin_Actions {
         Anchor_Translate_Phrase_Store::clear();
         Anchor_Translate_Large_Pages::clear();
         delete_option( Anchor_Translate_Phrase_Buyer::BREAKER_OPTION );
-        $this->purger->purge_everything();
+        Anchor_Translate_Cache_Purger::purge_everything();
 
         $this->finish( 'success', __( 'Translation is off and the stored translations are deleted. Addresses such as /es/ no longer show translated pages. Page caches may take a moment to clear.', 'anchor-schema' ) );
     }

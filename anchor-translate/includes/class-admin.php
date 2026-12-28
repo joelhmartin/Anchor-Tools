@@ -12,9 +12,9 @@ class Anchor_Translate_Admin {
     private $supported;
     private $actions;
 
-    public function __construct( bool $supported, Anchor_Translate_Cache_Purger $purger ) {
+    public function __construct( bool $supported ) {
         $this->supported = $supported;
-        $this->actions   = new Anchor_Translate_Admin_Actions( $purger );
+        $this->actions   = new Anchor_Translate_Admin_Actions();
     }
 
     public function hook(): void {

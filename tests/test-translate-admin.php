@@ -88,7 +88,7 @@ class Test_Translate_Admin extends Anchor_Translate_TestCase {
 		};
 		add_filter( 'wp_redirect', $stop, 1 );
 		try {
-			( new Anchor_Translate_Admin_Actions( new Anchor_Translate_Cache_Purger( new Anchor_Translate_Language( self::OPTIONS ) ) ) )->$handler();
+			( new Anchor_Translate_Admin_Actions() )->$handler();
 			$this->fail( 'No redirect.' );
 		} catch ( RuntimeException $e ) {
 			$this->assertSame( admin_url( 'options-general.php?page=anchor-schema&tab=translate' ), $e->getMessage(), 'The result is not in the URL' );
@@ -258,7 +258,7 @@ class Test_Translate_Admin extends Anchor_Translate_TestCase {
 		$this->pool( 500 );
 		$this->stub_google( 'strtoupper' );
 		$_SERVER['REQUEST_METHOD'] = 'POST';
-		$target = new Anchor_Translate_Admin_Actions( new Anchor_Translate_Cache_Purger( new Anchor_Translate_Language( self::OPTIONS ) ) );
+		$target = new Anchor_Translate_Admin_Actions();
 		foreach ( [ 'no nonce' => [ 'administrator', '' ], 'wrong nonce' => [ 'administrator', 'other' ], 'editor' => [ 'editor', $action ] ] as $case => [ $role, $nonce ] ) {
 			wp_set_current_user( self::factory()->user->create( [ 'role' => $role ] ) );
 			$_POST    = [ 'confirmed' => '1' ] + ( $nonce ? [ '_wpnonce' => wp_create_nonce( $nonce ) ] : [] );
@@ -283,7 +283,7 @@ class Test_Translate_Admin extends Anchor_Translate_TestCase {
 		$_GET     = [ '_wpnonce' => wp_create_nonce( $action ), 'confirmed' => '1' ];
 		$_REQUEST = $_GET;
 		try {
-			( new Anchor_Translate_Admin_Actions( new Anchor_Translate_Cache_Purger( new Anchor_Translate_Language( self::OPTIONS ) ) ) )->$handler();
+			( new Anchor_Translate_Admin_Actions() )->$handler();
 			$this->fail( 'A link must not act.' );
 		} catch ( WPDieException $e ) {
 			$this->assertSame( [], $this->google_calls() );

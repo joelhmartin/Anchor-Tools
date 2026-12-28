@@ -121,8 +121,11 @@ test('a template that exits still gives one complete page', async ({ request }) 
 
 const settings = '/wp-admin/options-general.php?page=anchor-schema&tab=translate';
 
-const logIn = async (page) => {
+const logIn = async (page, scripts = true) => {
   await page.goto('/wp-login.php');
+  if (scripts) { // WordPress moves the focus there after 0.2 s, even in the middle of our typing.
+    await expect(page.locator('#user_login')).toBeFocused();
+  }
   await page.fill('#user_login', 'admin');
   await page.fill('#user_pass', 'password');
   await Promise.all([page.waitForURL(/wp-admin/), page.click('#wp-submit')]);
@@ -238,7 +241,7 @@ test('Enter arms and Space confirms', async ({ page }) => {
 test('without JavaScript the first click only asks', async ({ browser }) => {
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage();
-  await logIn(page);
+  await logIn(page, false);
   await page.goto(settings);
   await page.getByRole('button', { name: 'Deactivate & Clean Up' }).click();
   await expect(page.locator('.at-result')).toContainText('Are you sure?');

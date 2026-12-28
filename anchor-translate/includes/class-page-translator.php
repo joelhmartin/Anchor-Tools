@@ -51,7 +51,7 @@ class Anchor_Translate_Page_Translator {
                 throw new Anchor_Translate_Too_Large( 'Not enough memory to translate this page.' );
             }
             if ( $snippets ) {
-                $snippets->leave_out( $this->excluded()[0] );
+                $snippets->exclude( $this->excluded()[0] );
             }
             if ( $snippets && ! Anchor_Translate_Memory::fits( $html, $snippets->all() ) ) {
                 $snippets = null; // The page can still be done without them.
@@ -79,7 +79,7 @@ class Anchor_Translate_Page_Translator {
 
         [ $own, $marks ] = $this->segments( $html, $scan );
         $places   = $snippets ? $snippets->find( $html, $scan->scripts ) : [];
-        $pieces   = $this->read_snippets( $places ? array_intersect_key( $snippets->all(), array_column( $places, 2, 2 ) ) : [], $lang );
+        $pieces   = $places ? $this->read_snippets( $snippets, array_column( $places, 2, 2 ), $lang ) : [];
         $segments = $own;
         foreach ( $pieces as $id => $piece ) {
             foreach ( $piece['segments'] as $key => $segment ) {
@@ -105,13 +105,16 @@ class Anchor_Translate_Page_Translator {
         ];
     }
 
-    /** @return array id => [ html, scan, segments, marks ]. One that cannot be read is left out: it stays as it is. */
-    private function read_snippets( array $snippets, string $lang ): array {
+    /**
+     * @param array $ids Keys: the ones on this page.
+     * @return array id => [ html, scan, segments, marks ]. One that cannot be read is left out: it stays as it is.
+     */
+    private function read_snippets( Anchor_Translate_Snippets $snippets, array $ids, string $lang ): array {
         $pieces = [];
-        foreach ( $snippets as $id => $html ) {
+        foreach ( array_intersect_key( $snippets->all(), $ids ) as $id => $html ) {
             try {
                 $scan                 = $this->scan( $html, $lang );
-                [ $segments, $marks ] = $this->segments( $html, $scan );
+                [ $segments, $marks ] = $snippets->is_excluded( $id ) ? [ [], [] ] : $this->segments( $html, $scan ); // Links in excluded parts still keep the language.
                 $pieces[ $id ]        = compact( 'html', 'scan', 'segments', 'marks' );
             } catch ( Anchor_Translate_Too_Large $e ) {
                 throw $e;

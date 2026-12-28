@@ -22,6 +22,8 @@ class Anchor_Translate_Snippets {
     private $noted = [];
     /** @var array hash => [ class => true ] of the elements it will be shown in. */
     private $wrappers = [];
+    /** @var array hash => true for what the owner excluded: only its links are changed. */
+    private $excluded = [];
 
     /** Only for a page served in another language: on English pages the filter does nothing. */
     public function hook(): void {
@@ -42,17 +44,21 @@ class Anchor_Translate_Snippets {
     }
 
     /**
-     * Forget what is shown inside an element of an excluded class. HTML used twice goes when one of the two is excluded:
-     * excluded text must never be sent.
+     * Mark what is shown inside an element of an excluded class. HTML used twice is marked when one of the two is
+     * excluded: excluded text must never be sent.
      *
      * @param string[] $classes
      */
-    public function leave_out( array $classes ): void {
+    public function exclude( array $classes ): void {
         foreach ( $this->wrappers as $id => $wrappers ) {
             if ( array_intersect_key( $wrappers, array_flip( $classes ) ) ) {
-                unset( $this->noted[ $id ] );
+                $this->excluded[ $id ] = true;
             }
         }
+    }
+
+    public function is_excluded( string $id ): bool {
+        return isset( $this->excluded[ $id ] );
     }
 
     /** @return string[] */

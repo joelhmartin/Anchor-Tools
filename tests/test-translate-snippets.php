@@ -308,7 +308,14 @@ class Test_Translate_Snippets extends Anchor_Translate_TestCase {
 		$name     = 'popup' === $module ? 'UP_SNIPPETS' : 'MM_SNIPPETS';
 		$other    = 'popup' === $module ? 'MM_SNIPPETS' : 'UP_SNIPPETS';
 
-		$this->assertSame( self::data( $page )[ $name ], $after[ $name ] );
+		$english = $after[ $name ];
+		foreach ( $english as &$item ) {
+			foreach ( array_intersect( [ 'html', 'shortcode_content' ], array_keys( $item ) ) as $field ) {
+				$item[ $field ] = str_replace( '/es/', '/', $item[ $field ] ); // Only its links may change.
+			}
+		}
+		unset( $item );
+		$this->assertSame( self::data( $page )[ $name ], $english );
 		$this->assertStringContainsString( 'OTHER', $after[ $other ][0]['html'], 'The other module is not affected.' );
 		$this->assertStringContainsString( 'Hello there', $this->sent() );
 		$this->assertStringNotContainsString( 'popup' === $module ? 'checkup' : 'implants', $this->sent() );
@@ -333,6 +340,15 @@ class Test_Translate_Snippets extends Anchor_Translate_TestCase {
 		$this->popup( $meta );
 		$html = $this->visit( '/es/about/', [], ".$class" )->decide( 200, 'text/html', $this->render() )['html'];
 		$this->assertStringContainsString( 'FREE <b>CHECKUP</b> TODAY', self::data( $html )['UP_SNIPPETS'][0]['html'] );
+	}
+
+	/** As on the page itself: excluding a menu leaves its words alone, and its links still keep the visitor's language. */
+	public function test_links_in_an_excluded_menu_keep_the_language() {
+		$this->menu( [ 'html' => '<ul><li><a href="/implants/" title="All about it">Implants</a></li></ul>' ] );
+		$html = $this->visit( '/es/about/', [], '.mm-panel' )->decide( 200, 'text/html', $this->render() )['html'];
+		$this->assertSame( '<ul><li><a href="/es/implants/" title="All about it">Implants</a></li></ul>', self::data( $html )['MM_SNIPPETS'][0]['html'] );
+		$this->assertStringNotContainsString( 'Implants', $this->sent() );
+		$this->assertStringNotContainsString( 'All about', $this->sent() );
 	}
 
 	/** The scripts add their panels to the body itself. */

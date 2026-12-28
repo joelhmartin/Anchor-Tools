@@ -30,7 +30,7 @@ class Anchor_Translate_Page_Translator {
 
     /**
      * @param bool $cache_only Use stored translations only; never call Google.
-     * @return array{html: string, missing: int, total: int, blocked: bool, failed: bool}
+     * @return array{html: string, missing: int, total: int, blocked: bool, failed: bool, too_large?: bool}
      *         total: pieces with something to translate. missing: those left in the original language.
      *         blocked: buying them was refused or failed. Missing without blocked is a normal, final state.
      *         failed: something broke, or the page is too large for the memory there is: it is as it came.
@@ -43,7 +43,7 @@ class Anchor_Translate_Page_Translator {
         try {
             wp_raise_memory_limit( 'anchor_translate' ); // Filter: anchor_translate_memory_limit.
             if ( ! Anchor_Translate_Memory::fits( $html ) ) {
-                throw new RuntimeException( 'Not enough memory to translate this page.' );
+                throw new Anchor_Translate_Too_Large( 'Not enough memory to translate this page.' );
             }
             return Anchor_Translate_Memory::guard( $html, function () use ( $html, $lang, $cache_only ) {
                 return $this->rebuild( $html, $lang, $cache_only );
@@ -52,7 +52,7 @@ class Anchor_Translate_Page_Translator {
             if ( class_exists( 'Anchor_Schema_Logger' ) ) {
                 Anchor_Schema_Logger::log( 'translate:page', [ 'error' => get_class( $e ), 'bytes' => strlen( $html ) ] );
             }
-            return [ 'missing' => 1, 'total' => 1, 'failed' => true ] + $unchanged;
+            return [ 'missing' => 1, 'total' => 1, 'failed' => true, 'too_large' => $e instanceof Anchor_Translate_Too_Large ] + $unchanged;
         }
     }
 

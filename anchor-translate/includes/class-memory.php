@@ -8,6 +8,9 @@
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
+/** The page will not fit: told apart from other faults so staff can be shown which pages these are. */
+class Anchor_Translate_Too_Large extends RuntimeException {}
+
 class Anchor_Translate_Memory {
 
     /**
@@ -65,11 +68,11 @@ class Anchor_Translate_Memory {
         }
     }
 
-    /** @throws RuntimeException Above the ceiling. Cheap enough for every tag. */
+    /** @throws Anchor_Translate_Too_Large Above the ceiling. Cheap enough for every tag. */
     public static function check(): void {
         if ( null !== self::$ceiling && memory_get_usage() > self::$ceiling ) {
             self::$ceiling = null; // Cleaning up may use some more.
-            throw new RuntimeException( 'Not enough memory to translate this page.' );
+            throw new Anchor_Translate_Too_Large( 'Not enough memory to translate this page.' );
         }
     }
 

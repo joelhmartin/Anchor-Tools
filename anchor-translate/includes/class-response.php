@@ -36,6 +36,8 @@ class Anchor_Translate_Response {
     private $level  = 0;
     /** @var bool Too much output to be a page we can translate: it goes straight on. */
     private $passing = false;
+    /** @var bool What is going straight on is a page, not a download. */
+    private $oversize = false;
 
     /** Create after Anchor_Translate_Request::boot(). */
     public function __construct( Anchor_Translate_Language $language, array $options ) {
@@ -64,6 +66,9 @@ class Anchor_Translate_Response {
             }
         }
         if ( ! $this->open || $this->passing ) {
+            if ( $this->oversize && ! $this->cache_only() ) {
+                Anchor_Translate_Large_Pages::note( Anchor_Translate_Request::url() );
+            }
             Anchor_Translate_Request::restore();
             return;
         }
@@ -99,6 +104,9 @@ class Anchor_Translate_Response {
             if ( ! $this->passing && ! headers_sent() && $this->is_html() ) {
                 self::prevent_caching();
             }
+            if ( ! $this->passing ) {
+                $this->oversize = $this->is_page( (int) ( http_response_code() ?: 200 ), $this->content_type(), $html );
+            }
             $this->passing = true;
             return $html;
         }
@@ -115,7 +123,7 @@ class Anchor_Translate_Response {
         try {
             $result = $this->decide( (int) ( http_response_code() ?: 200 ), $this->content_type(), $html );
         } catch ( Throwable $e ) {
-            $result = self::english( $html, $e );
+            $result = $this->english( $html, $e );
         }
         $url = Anchor_Translate_Request::url();
         Anchor_Translate_Request::restore();
@@ -149,12 +157,15 @@ class Anchor_Translate_Response {
         try {
             $page = $this->translator->translate( $html, $this->language->get_current(), $cache_only );
         } catch ( Throwable $e ) {
-            return self::english( $html, $e );
+            return $this->english( $html, $e );
         } finally {
             $this->lock->release();
         }
         if ( $page['failed'] ) {
-            return self::english( $html );
+            if ( ! empty( $page['too_large'] ) && ! $cache_only ) {
+                Anchor_Translate_Large_Pages::note( Anchor_Translate_Request::url() );
+            }
+            return $this->english( $html );
         }
 
         $stored = $page['total'] - $page['missing'];
@@ -261,9 +272,15 @@ class Anchor_Translate_Response {
     }
 
     /** Something broke: the page as WordPress made it, and no cache may keep it under this address. */
-    private static function english( string $html, ?Throwable $e = null ): array {
+    private function english( string $html, ?Throwable $e = null ): array {
         if ( $e && class_exists( 'Anchor_Schema_Logger' ) ) {
             Anchor_Schema_Logger::log( 'translate:response', [ 'error' => get_class( $e ) ] );
+        }
+        try {
+            // It must not offer translated addresses when it is not one itself.
+            $html = ( new Anchor_Translate_Seo( $this->language ) )->disown( $html, $html );
+        } catch ( Throwable $failed ) {
+            unset( $failed ); // The page as it is beats no page.
         }
         return [ 'action' => 'send', 'html' => Anchor_Translate_Missing_Notice::fill( $html, 0 ), 'uncached' => true, 'missing' => 0 ];
     }

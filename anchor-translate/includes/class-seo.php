@@ -225,7 +225,7 @@ class Anchor_Translate_Seo {
     public function disown( string $translated, string $original ): string {
         $was = new WP_HTML_Tag_Processor( $original );
         $is  = new WP_HTML_Tag_Processor( $translated );
-        if ( $was->next_tag( 'html' ) && $is->next_tag( 'html' ) ) {
+        if ( $translated !== $original && $was->next_tag( 'html' ) && $is->next_tag( 'html' ) ) {
             foreach ( [ 'lang', 'dir' ] as $name ) {
                 $value = $was->get_attribute( $name );
                 null === $value ? $is->remove_attribute( $name ) : $is->set_attribute( $name, $value );

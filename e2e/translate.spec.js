@@ -119,8 +119,16 @@ test('a template that exits still gives one complete page', async ({ request }) 
   expect(html).toBe('<!DOCTYPE html><html lang="es"><head><title>OWN TEMPLATE</title></head><body><p id="own">PRINTED BY A TEMPLATE THAT EXITS</p></body></html>');
 });
 
+const settings = '/wp-admin/options-general.php?page=anchor-schema&tab=translate';
+
+const logIn = async (page) => {
+  await page.goto('/wp-login.php');
+  await page.fill('#user_login', 'admin');
+  await page.fill('#user_pass', 'password');
+  await Promise.all([page.waitForURL(/wp-admin/), page.click('#wp-submit')]);
+};
+
 test('a language added in the settings routes at once', async ({ page, request }) => {
-  const settings = '/wp-admin/options-general.php?page=anchor-schema&tab=translate';
   const languages = page.locator('textarea[name="anchor_translate_options[languages]"]');
   const save = async (value) => {
     await page.goto(settings);
@@ -129,10 +137,7 @@ test('a language added in the settings routes at once', async ({ page, request }
   };
 
   expect((await get(request, '/fr/translate-basic/')).status()).not.toBe(200);
-  await page.goto('/wp-login.php');
-  await page.fill('#user_login', 'admin');
-  await page.fill('#user_pass', 'password');
-  await Promise.all([page.waitForURL(/wp-admin/), page.click('#wp-submit')]);
+  await logIn(page);
   try {
     await save('en:English\nes:Español\nfr:Français');
     const response = await get(request, '/fr/translate-basic/');
@@ -141,6 +146,60 @@ test('a language added in the settings routes at once', async ({ page, request }
   } finally {
     await save('en:English\nes:Español');
   }
+});
+
+test('saving a bad language line names it and keeps the good ones', async ({ page }) => {
+  await logIn(page);
+  await page.goto(settings);
+  const languages = page.locator('textarea[name="anchor_translate_options[languages]"]');
+  await languages.fill('en:English\nes:Español\n!!:Bad');
+  await Promise.all([page.waitForURL(/settings-updated/), page.locator('#submit').click()]);
+  await expect(page.locator('.notice-error', { hasText: '!!:Bad' })).toHaveCount(1);
+  await expect(languages).toHaveValue('en:English\nes:Español');
+});
+
+test('testing the API shows the result on the screen', async ({ page }) => {
+  await logIn(page);
+  await page.goto(settings);
+  await page.getByRole('button', { name: 'Test Translation API' }).click();
+  await expect(page.locator('.at-result.notice-success')).toContainText('It works');
+  await page.reload();
+  await expect(page.locator('.at-result')).toHaveCount(0);
+});
+
+test('deactivating takes two clicks, and the first one wears off', async ({ page, request }) => {
+  await logIn(page);
+  await page.goto(settings);
+  const button = page.locator('.at-action button', { hasText: /deactivate/i });
+  try {
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(button).toHaveText('Click again to deactivate');
+    await expect(page.locator('[aria-live]', { hasText: 'Click again to deactivate' })).toHaveCount(1);
+    await expect(button).toHaveText('Deactivate & Clean Up', { timeout: 7000 });
+    expect((await get(request, '/es/translate-basic/')).status()).toBe(200);
+
+    await button.click();
+    await button.click();
+    await expect(page.locator('.at-result.notice-success')).toContainText('Translation is off');
+    await expect(page.locator('input[name="anchor_translate_options[enabled]"]')).not.toBeChecked();
+  } finally {
+    await page.goto(settings);
+    await page.check('input[name="anchor_translate_options[enabled]"]');
+    await Promise.all([page.waitForURL(/settings-updated/), page.locator('#submit').click()]);
+  }
+});
+
+test('without JavaScript the first click only asks', async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  await logIn(page);
+  await page.goto(settings);
+  await page.getByRole('button', { name: 'Deactivate & Clean Up' }).click();
+  await expect(page.locator('.at-result')).toContainText('Are you sure?');
+  await expect(page.locator('input[name="anchor_translate_options[enabled]"]')).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Yes, deactivate and delete translations' })).toBeVisible();
+  await context.close();
 });
 
 test('the English page and its Spanish copy offer the same hreflang set and each its own canonical', async ({ request }) => {

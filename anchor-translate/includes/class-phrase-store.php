@@ -161,6 +161,28 @@ class Anchor_Translate_Phrase_Store {
         } );
     }
 
+    /**
+     * What is stored, per language. Markers for sentences to be bought in parts are not phrases.
+     *
+     * @return array lang => [ 'phrases' => int, 'characters' => int ]
+     */
+    public static function counts(): array {
+        global $wpdb;
+        $sql = $wpdb->prepare(
+            'SELECT lang, COUNT(*) AS phrases, SUM(CHAR_LENGTH(translation)) AS characters FROM ' . Anchor_Translate_Schema::phrase_table() . ' WHERE translation <> %s GROUP BY lang',
+            Anchor_Translate_Segment::REJECTED
+        );
+        $rows = Anchor_Translate_Schema::quietly( static function () use ( $wpdb, $sql ) {
+            return (array) $wpdb->get_results( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL
+        } );
+
+        $counts = [];
+        foreach ( $rows as $row ) {
+            $counts[ $row->lang ] = [ 'phrases' => (int) $row->phrases, 'characters' => (int) $row->characters ];
+        }
+        return $counts;
+    }
+
     /** Delete phrases unused for EXPIRY_DAYS. @return int Rows removed. */
     public static function prune(): int {
         global $wpdb;

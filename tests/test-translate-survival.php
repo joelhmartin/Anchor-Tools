@@ -64,9 +64,19 @@ class Test_Translate_Survival extends Anchor_Translate_TestCase {
 		$this->assertStringContainsString( '<html lang="es"><body><p>Párrafo <b>number</b> 0 of /small/</p>', $body );
 	}
 
-	public function test_a_page_that_will_not_fit_is_sent_in_english() {
+	public function test_a_page_that_will_not_fit_is_sent_in_english_and_listed_for_staff() {
+		global $wpdb;
+		delete_option( Anchor_Translate_Large_Pages::OPTION );
+		$wpdb->query( 'COMMIT' );
+
 		$this->assert_english( '/large/' );
 		$this->assert_english( '/huge/' );
+
+		wp_cache_flush(); // The server wrote it.
+		$listed = Anchor_Translate_Large_Pages::paths();
+		delete_option( Anchor_Translate_Large_Pages::OPTION );
+		$wpdb->query( 'COMMIT' );
+		$this->assertSame( [ '/huge/', '/large/' ], $listed );
 	}
 
 	public function test_a_page_that_needs_more_than_expected_is_sent_in_english() {

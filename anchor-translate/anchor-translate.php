@@ -70,7 +70,7 @@ class Anchor_Translate_Module {
 
     public static function load_includes(): void {
         $dir = __DIR__ . '/includes/';
-        foreach ( [ 'schema', 'phrase-store', 'spend-ledger', 'segment', 'phrase-buyer', 'request', 'language', 'page-translator', 'page-lock', 'missing-notice', 'redirects', 'seo', 'private-visit', 'memory', 'safety-net', 'response', 'cache-purger', 'legacy', 'shortcode' ] as $name ) {
+        foreach ( [ 'schema', 'phrase-store', 'spend-ledger', 'segment', 'phrase-buyer', 'request', 'language', 'page-translator', 'page-lock', 'missing-notice', 'redirects', 'public-page', 'head-signals', 'seo', 'private-visit', 'memory', 'safety-net', 'response', 'cache-purger', 'legacy', 'shortcode' ] as $name ) {
             require_once $dir . 'class-' . $name . '.php';
         }
     }

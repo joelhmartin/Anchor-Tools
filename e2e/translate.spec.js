@@ -51,7 +51,8 @@ test('a form on /es/ saves, says thank you, and the name never goes to Google', 
 
   await page.goto('/translate-form/');
   await expect(page.locator('#last')).toHaveText(name);
-  expect(await googleText(request)).not.toContain('Jane Doe');
+  // This run's name: the log keeps earlier runs' requests.
+  expect(await googleText(request)).not.toContain(name);
 });
 
 for (const form of ['by-cookie', 'by-session']) {

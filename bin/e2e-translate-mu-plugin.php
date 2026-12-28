@@ -48,7 +48,15 @@ add_shortcode( 'e2e_translate_form', static function () {
 		update_option( 'e2e_translate_saved', $name, false );
 		return '<p id="thanks">Thank you, ' . esc_html( $name ) . '</p>';
 	}
-	return '<form method="post"><input name="visitor_name"><button>Send it</button></form><p id="last">' . esc_html( get_option( 'e2e_translate_saved', '' ) ) . '</p>';
+	// The saved name is shown to whoever saved it only: on a public page, an earlier run's name would be content
+	// for the next run's first visit to translate.
+	$last = isset( $_COOKIE['e2e_saver'] ) ? get_option( 'e2e_translate_saved', '' ) : '';
+	return '<form method="post"><input name="visitor_name"><button>Send it</button></form><p id="last">' . esc_html( $last ) . '</p>';
+} );
+add_action( 'init', static function () {
+	if ( isset( $_POST['visitor_name'] ) && ! isset( $_POST['redirect_to'] ) ) {
+		setcookie( 'e2e_saver', '1', 0, '/' );
+	}
 } );
 
 // Booking forms that redirect to a clean URL and show the message there: one kept in a transient named by the

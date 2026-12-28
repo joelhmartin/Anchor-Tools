@@ -90,6 +90,7 @@ class Test_Translate_Survival extends Anchor_Translate_TestCase {
 		[ $status, , $body ] = $this->get( '/es/stuck-buffer/' );
 		$this->assertSame( 200, $status );
 		$this->assertSame( 1, substr_count( $body, '</html>' ) );
-		$this->assertStringContainsString( '<html lang="es"', $body );
+		// Closed by PHP after shutdown, where nothing can be bought: with nothing stored it is the English page.
+		$this->assertStringContainsString( '<html lang="en"', $body );
 	}
 }

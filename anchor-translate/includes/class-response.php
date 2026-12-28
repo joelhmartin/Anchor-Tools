@@ -27,10 +27,8 @@ class Anchor_Translate_Response {
     private $translator;
     /** @var bool What the visitor sent, judged on arrival: plugins may tidy it away later. */
     private $personal;
-    /** @var bool WordPress or a plugin called nocache_headers(). */
-    private $nocache = false;
-    /** @var bool We are calling it ourselves. */
-    private static $own_nocache = false;
+    /** @var Anchor_Translate_Public_Page */
+    private $public_page;
     /** @var bool Our buffer is still on the stack. */
     private $open = false;
     /** @var bool finish() is taking the buffer, so its callback has nothing to do. */
@@ -46,13 +44,7 @@ class Anchor_Translate_Response {
         $this->lock       = new Anchor_Translate_Page_Lock( $language->get_current(), Anchor_Translate_Request::url() );
         $buyer            = new Anchor_Translate_Phrase_Buyer( $language->get_default(), [ $this->lock, 'claim' ] );
         $this->translator = new Anchor_Translate_Page_Translator( $language, $buyer, $options );
-        add_filter( 'nocache_headers', [ $this, 'note_nocache' ] );
-    }
-
-    /** Before WordPress 6.8 the headers it sends for private pages do not say so; the call itself does. */
-    public function note_nocache( $headers ) {
-        $this->nocache = $this->nocache || ! self::$own_nocache;
-        return $headers;
+        $this->public_page = new Anchor_Translate_Public_Page();
     }
 
     public function start(): void {
@@ -166,9 +158,13 @@ class Anchor_Translate_Response {
         }
 
         $stored = $page['total'] - $page['missing'];
-        $action = $page['blocked'] && $stored < self::ENOUGH * $page['total'] ? 'redirect' : 'send';
-        // A page too English to be sent here keeps pointing at the English address, should it be sent after all.
-        $out = 'send' === $action ? ( new Anchor_Translate_Seo( $this->language ) )->localize_head( $page['html'], $this->language->get_current() ) : $page['html'];
+        $english = $stored < self::ENOUGH * $page['total'];
+        $action  = $page['blocked'] && $english ? 'redirect' : 'send';
+        $seo     = new Anchor_Translate_Seo( $this->language );
+        // Mostly English for want of buying, sent here or not: it must not pass for the translated page.
+        $out = $english && ( $page['blocked'] || $cache_only )
+            ? $seo->disown( $page['html'], $html )
+            : $seo->localize_head( $page['html'], $this->language->get_current() );
         return [
             'action'   => $action,
             'html'     => Anchor_Translate_Missing_Notice::fill( $out, $page['missing'] ),
@@ -183,21 +179,12 @@ class Anchor_Translate_Response {
      * the visitor: the clients are medical and dental, and a name must never leave the site.
      */
     public function cache_only(): bool {
-        if ( $this->looks_personal() ) {
-            return true;
-        }
-        /**
-         * Whether this page may hold something about the visitor, so that nothing on it is sent to Google.
-         * For plugins that show personal content on an ordinary-looking URL. Only asked when nothing else marked
-         * the page, so it can add protection but never take it away.
-         *
-         * @param bool $personal Default false.
-         */
-        return (bool) apply_filters( 'anchor_translate_is_personal', false );
+        return $this->looks_personal() || ! $this->public_page->may_be_bought( $this->headers() );
     }
 
+    /** What is personal about this visit, whatever the page. */
     private function looks_personal(): bool {
-        return $this->personal || $this->nocache
+        return $this->personal
             || self::is_personal_request()
             || is_user_logged_in()
             // A visitor's first request may start a session that says nothing yet, as some themes always do.
@@ -217,8 +204,7 @@ class Anchor_Translate_Response {
         }
         parse_str( (string) wp_parse_url( Anchor_Translate_Request::url(), PHP_URL_QUERY ), $args );
         foreach ( $args as $name => $value ) {
-            $is_page_number = in_array( $name, [ 'page', 'paged' ], true ) && is_string( $value ) && ctype_digit( $value );
-            if ( ! $is_page_number && ! in_array( (string) $name, Anchor_Translate_Language::TRACKING_PARAMS, true ) ) {
+            if ( ! Anchor_Translate_Public_Page::is_content_arg( $name, $value ) && ! in_array( (string) $name, Anchor_Translate_Language::TRACKING_PARAMS, true ) ) {
                 return true;
             }
         }
@@ -226,13 +212,10 @@ class Anchor_Translate_Response {
     }
 
     /**
-     * Pages reached by a secret path (signed agreements, certificates) have no telling cookie or query arg,
-     * but they are sent as private. So are pages that give the visitor a personal cookie.
+     * A page that gives the visitor a personal cookie is about that visitor. (Pages sent as private are the
+     * page's own matter: see Anchor_Translate_Public_Page.)
      */
     private function is_personal_response(): bool {
-        if ( preg_match( '/\bprivate\b/i', implode( ',', $this->header_values( 'cache-control' ) ) ) ) {
-            return true;
-        }
         foreach ( $this->header_values( 'set-cookie' ) as $cookie ) {
             if ( preg_match( self::PERSONAL_COOKIE, $cookie ) ) {
                 return true;
@@ -287,9 +270,7 @@ class Anchor_Translate_Response {
 
     /** For the host's cache, the browser and page-cache plugins, which look at the constant. */
     public static function prevent_caching(): void {
-        self::$own_nocache = true;
-        nocache_headers();
-        self::$own_nocache = false;
+        Anchor_Translate_Public_Page::quietly( 'nocache_headers' );
         if ( ! defined( 'DONOTCACHEPAGE' ) ) {
             define( 'DONOTCACHEPAGE', true );
         }

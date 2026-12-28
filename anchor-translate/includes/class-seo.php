@@ -3,8 +3,9 @@
  * Anchor Translate — the head tags that decide what Google indexes.
  *
  * A translated page is the English page translated, so whatever WordPress or an SEO plugin printed in its head
- * names the English address. localize_head() re-points those tags. print_hreflang() ties the language versions
- * together, and reads what the rest of wp_head printed so as never to contradict it, whichever plugin did it.
+ * names the English address. localize_head() re-points those tags on the finished page. print_hreflang() ties the
+ * language versions together while WordPress renders, going by what core and the SEO plugin computed, so that an
+ * English page is byte for byte what it would be without this module, plus the hreflang lines.
  */
 
 if ( ! defined( 'ABSPATH' ) ) exit;
@@ -15,31 +16,39 @@ class Anchor_Translate_Seo {
     const OPEN  = "<!-- anchor-translate:hreflang -->\n";
     const CLOSE = "<!-- /anchor-translate:hreflang -->\n";
 
-    /** Language code => Open Graph locale, where it is not xx_XX. */
+    /** Language code => Open Graph locale. A code that is neither here nor carries a region has none. */
     const LOCALES = [
-        'ar' => 'ar_AR', 'cs' => 'cs_CZ', 'da' => 'da_DK', 'el' => 'el_GR', 'en' => 'en_US', 'fa' => 'fa_IR',
-        'he' => 'he_IL', 'hi' => 'hi_IN', 'ja' => 'ja_JP', 'ko' => 'ko_KR', 'nb' => 'nb_NO', 'pt' => 'pt_BR',
-        'sv' => 'sv_SE', 'tl' => 'tl_PH', 'uk' => 'uk_UA', 'ur' => 'ur_PK', 'vi' => 'vi_VN', 'zh' => 'zh_CN',
-        'zh-hans' => 'zh_CN', 'zh-hant' => 'zh_TW',
+        'af' => 'af_ZA', 'am' => 'am_ET', 'ar' => 'ar_AR', 'az' => 'az_AZ', 'be' => 'be_BY', 'bg' => 'bg_BG',
+        'bn' => 'bn_IN', 'bs' => 'bs_BA', 'ca' => 'ca_ES', 'cs' => 'cs_CZ', 'cy' => 'cy_GB', 'da' => 'da_DK',
+        'de' => 'de_DE', 'el' => 'el_GR', 'en' => 'en_US', 'es' => 'es_ES', 'et' => 'et_EE', 'eu' => 'eu_ES',
+        'fa' => 'fa_IR', 'fi' => 'fi_FI', 'fr' => 'fr_FR', 'ga' => 'ga_IE', 'gl' => 'gl_ES', 'gu' => 'gu_IN',
+        'he' => 'he_IL', 'hi' => 'hi_IN', 'hr' => 'hr_HR', 'ht' => 'ht_HT', 'hu' => 'hu_HU', 'hy' => 'hy_AM',
+        'id' => 'id_ID', 'is' => 'is_IS', 'it' => 'it_IT', 'ja' => 'ja_JP', 'ka' => 'ka_GE', 'kk' => 'kk_KZ',
+        'km' => 'km_KH', 'kn' => 'kn_IN', 'ko' => 'ko_KR', 'lo' => 'lo_LA', 'lt' => 'lt_LT', 'lv' => 'lv_LV',
+        'mk' => 'mk_MK', 'ml' => 'ml_IN', 'mn' => 'mn_MN', 'mr' => 'mr_IN', 'ms' => 'ms_MY', 'my' => 'my_MM',
+        'nb' => 'nb_NO', 'ne' => 'ne_NP', 'nl' => 'nl_NL', 'no' => 'nb_NO', 'pa' => 'pa_IN', 'pl' => 'pl_PL',
+        'pt' => 'pt_BR', 'ro' => 'ro_RO', 'ru' => 'ru_RU', 'si' => 'si_LK', 'sk' => 'sk_SK', 'sl' => 'sl_SI',
+        'so' => 'so_SO', 'sq' => 'sq_AL', 'sr' => 'sr_RS', 'sv' => 'sv_SE', 'sw' => 'sw_KE', 'ta' => 'ta_IN',
+        'te' => 'te_IN', 'th' => 'th_TH', 'tl' => 'tl_PH', 'tr' => 'tr_TR', 'uk' => 'uk_UA', 'ur' => 'ur_PK',
+        'uz' => 'uz_UZ', 'vi' => 'vi_VN', 'zh' => 'zh_CN', 'zh-hans' => 'zh_CN', 'zh-hant' => 'zh_TW', 'zu' => 'zu_ZA',
     ];
 
     private $language;
-    /** @var int Output buffer level of our look at wp_head; 0 when not looking. */
-    private $level = 0;
+    /** @var Anchor_Translate_Head_Signals|null Set by hook(). */
+    private $signals;
+    /** @var Anchor_Translate_Public_Page|null Set by hook(). */
+    private $public_page;
 
     public function __construct( Anchor_Translate_Language $language ) {
         $this->language = $language;
     }
 
+    /** For pages being rendered: call as the plugin loads, so that nothing computed or called is missed. */
     public function hook(): void {
-        add_action( 'wp_head', [ $this, 'watch_head' ], PHP_INT_MIN );
-        add_action( 'wp_head', [ $this, 'print_hreflang' ], PHP_INT_MAX );
-    }
-
-    /** Hold what wp_head prints for as long as it takes to read it. */
-    public function watch_head(): void {
-        ob_start();
-        $this->level = ob_get_level();
+        $this->signals     = new Anchor_Translate_Head_Signals();
+        $this->public_page = new Anchor_Translate_Public_Page();
+        $this->signals->hook();
+        add_action( 'wp_head', [ $this, 'print_hreflang' ], PHP_INT_MAX ); // After SEO plugins computed theirs.
     }
 
     /**
@@ -47,9 +56,8 @@ class Anchor_Translate_Seo {
      * absolute URLs.
      */
     public function print_hreflang(): void {
-        $head  = $this->release_head();
         $codes = array_unique( array_merge( [ $this->language->get_default() ], $this->language->get_non_default_codes() ) );
-        $url   = count( $codes ) < 2 ? null : $this->indexable_url( $head );
+        $url   = count( $codes ) < 2 ? null : $this->indexable_url();
         if ( null === $url ) {
             return;
         }
@@ -66,26 +74,15 @@ class Anchor_Translate_Seo {
         echo self::CLOSE; // phpcs:ignore WordPress.Security.EscapeOutput
     }
 
-    /** @return string What wp_head printed so far, now sent on; '' when it could not be held. */
-    private function release_head(): string {
-        // Someone else's buffer on top, or ours already gone: touch nothing.
-        $ours        = $this->level && ob_get_level() === $this->level;
-        $this->level = 0;
-        if ( ! $ours ) {
-            return '';
-        }
-        $head = (string) ob_get_clean();
-        echo $head; // phpcs:ignore WordPress.Security.EscapeOutput -- as it was.
-        return $head;
-    }
-
     /**
-     * The address of this page, if it is one to offer to search engines: public content, not marked noindex,
-     * not canonicalised to another page, and not already given hreflang by another plugin.
+     * The address of this page, if it is one to offer to search engines: public content that can be translated,
+     * not marked noindex, not canonicalised to another page, and not looked after by another translation plugin.
      */
-    private function indexable_url( string $head ): ?string {
+    private function indexable_url(): ?string {
         if ( is_404() || is_search() || is_feed() || is_preview() || is_embed() || is_customize_preview()
-            || Anchor_Translate_Redirects::is_visitor_page() || self::robots_say_noindex() ) {
+            || Anchor_Translate_Redirects::is_visitor_page() || $this->another_translator()
+            || ! $this->public_page->may_be_bought( $this->headers() )
+            || $this->signals->noindex() || self::header_says_noindex( $this->headers() ) ) {
             return null;
         }
         $url = self::queried_url();
@@ -93,29 +90,19 @@ class Anchor_Translate_Seo {
         if ( null === $url || self::path( $url ) !== self::path( Anchor_Translate_Request::url() ) ) {
             return null;
         }
-
-        $declared  = [];
-        $processor = new WP_HTML_Tag_Processor( $head );
-        foreach ( self::head_tags( $processor ) as $tag ) {
-            if ( 'META' === $tag && self::is_noindex( $processor ) ) {
+        // Content named by ?cat= and the like is never translated anew.
+        parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $args );
+        foreach ( $args as $name => $value ) {
+            if ( ! Anchor_Translate_Public_Page::is_content_arg( $name, $value ) ) {
                 return null;
             }
-            if ( 'LINK' !== $tag ) {
-                continue;
-            }
-            $rel = self::rel( $processor );
-            if ( in_array( 'alternate', $rel, true ) && null !== $processor->get_attribute( 'hreflang' ) ) {
-                return null; // WPML, Polylang or the theme got there first.
-            }
-            if ( in_array( 'canonical', $rel, true ) && is_string( $processor->get_attribute( 'href' ) ) ) {
-                $declared[] = $processor->get_attribute( 'href' );
-            }
         }
-        // Core's own answer, for a theme that prints it some other way.
+
+        $declared = $this->signals->canonicals();
+        // Core's own answer, when no SEO plugin gave one.
         if ( ! $declared && is_singular() ) {
             $declared = [ (string) wp_get_canonical_url( get_queried_object_id() ) ];
         }
-
         foreach ( $declared as $canonical ) {
             $canonical = self::absolute( $canonical );
             if ( self::identity( $canonical ) !== self::identity( $url ) ) {
@@ -124,6 +111,17 @@ class Anchor_Translate_Seo {
             $url = $canonical; // Ours, spelled the way the page itself spells it.
         }
         return self::without_tracking( $url );
+    }
+
+    /** WPML, Polylang, TranslatePress or Weglot: the languages and their hreflang are theirs. */
+    protected function another_translator(): bool {
+        return defined( 'ICL_SITEPRESS_VERSION' ) || defined( 'POLYLANG_VERSION' ) || defined( 'WEGLOT_VERSION' )
+            || class_exists( 'TRP_Translate_Press', false );
+    }
+
+    /** @return string[] Response headers so far. */
+    protected function headers(): array {
+        return headers_list();
     }
 
     /** The proper address of what was queried, built from the content so that no stray query arg gets in. */
@@ -181,33 +179,83 @@ class Anchor_Translate_Seo {
 
     /**
      * Re-point a translated page's own canonical, og:url, og:locale and previous/next links. Only those
-     * attributes change; every other byte stays. Nothing is added.
+     * attributes change; every other byte stays. Nothing is added. Our hreflang block is taken out again when
+     * the finished page shows something no filter did: a hard-coded noindex, canonical or hreflang.
      */
     public function localize_head( string $html, string $lang ): string {
         if ( $this->language->is_default( $lang ) || ! $this->language->is_enabled( $lang ) ) {
             return $html;
         }
         try {
-            $processor = new WP_HTML_Tag_Processor( $html );
-            $noindex   = false;
+            $processor  = new WP_HTML_Tag_Processor( $html );
+            $noindex    = false;
+            $canonicals = [];
+            $alternates = 0;
+            $english    = null;
             foreach ( self::head_tags( $processor ) as $tag ) {
-                if ( 'LINK' === $tag ) {
-                    $rel = self::rel( $processor );
-                    if ( array_intersect( $rel, [ 'canonical', 'prev', 'next' ] ) && ! in_array( 'alternate', $rel, true ) ) {
-                        $this->localize_attribute( $processor, 'href', $lang );
-                    }
+                if ( 'META' === $tag ) {
+                    $noindex = $noindex || self::is_noindex( $processor );
+                    $this->localize_meta( $processor, $lang );
                     continue;
                 }
-                $noindex = $noindex || self::is_noindex( $processor );
-                $this->localize_meta( $processor, $lang );
+                $rel  = self::rel( $processor );
+                $href = (string) $processor->get_attribute( 'href' );
+                if ( in_array( 'alternate', $rel, true ) ) {
+                    $code = $processor->get_attribute( 'hreflang' );
+                    $alternates += null === $code ? 0 : 1;
+                    $english     = 'x-default' === $code ? $href : $english;
+                } elseif ( array_intersect( $rel, [ 'canonical', 'prev', 'next' ] ) ) {
+                    if ( in_array( 'canonical', $rel, true ) ) {
+                        $canonicals[] = $href;
+                    }
+                    $this->localize_attribute( $processor, 'href', $lang );
+                }
             }
             $out = $processor->get_updated_html();
-            // Marked noindex outside wp_head, where print_hreflang() could not see it.
-            $block = '#' . preg_quote( self::OPEN, '#' ) . '.*?' . preg_quote( self::CLOSE, '#' ) . '#s';
-            return $noindex ? preg_replace( $block, '', $out ) ?? $out : $out;
+            return $noindex || self::contradicts_block( $out, $canonicals, $alternates, $english ) ? self::without_block( $out ) : $out;
         } catch ( Throwable $e ) {
             return $html;
         }
+    }
+
+    /**
+     * The translated copy of a page that is mostly still English: point it at the English original and let it
+     * claim nothing. $original is the page as WordPress made it.
+     */
+    public function disown( string $translated, string $original ): string {
+        $was = new WP_HTML_Tag_Processor( $original );
+        $is  = new WP_HTML_Tag_Processor( $translated );
+        if ( $was->next_tag( 'html' ) && $is->next_tag( 'html' ) ) {
+            foreach ( [ 'lang', 'dir' ] as $name ) {
+                $value = $was->get_attribute( $name );
+                null === $value ? $is->remove_attribute( $name ) : $is->set_attribute( $name, $value );
+            }
+            $translated = $is->get_updated_html();
+        }
+        return self::without_block( $translated );
+    }
+
+    private static function without_block( string $html ): string {
+        $block = '#' . preg_quote( self::OPEN, '#' ) . '.*?' . preg_quote( self::CLOSE, '#' ) . '#s';
+        return preg_replace( $block, '', $html ) ?? $html;
+    }
+
+    /** Whether the page's own head disagrees with our block: more hreflang than ours, or a canonical elsewhere. */
+    private static function contradicts_block( string $html, array $canonicals, int $alternates, ?string $english ): bool {
+        $start = strpos( $html, self::OPEN );
+        $end   = strpos( $html, self::CLOSE );
+        if ( false === $start || false === $end ) {
+            return false;
+        }
+        if ( $alternates > substr_count( substr( $html, $start, $end - $start ), ' hreflang=' ) ) {
+            return true;
+        }
+        foreach ( $canonicals as $canonical ) {
+            if ( '' !== $canonical && self::identity( self::absolute( $canonical ) ) !== self::identity( (string) $english ) ) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private function localize_meta( WP_HTML_Tag_Processor $processor, string $lang ): void {
@@ -215,9 +263,15 @@ class Anchor_Translate_Seo {
         $content  = $processor->get_attribute( 'content' );
         if ( 'og:url' === $property ) {
             $this->localize_attribute( $processor, 'content', $lang );
-        } elseif ( 'og:locale' === $property ) {
-            $processor->set_attribute( 'content', self::og_locale( $lang ) );
-        } elseif ( 'og:locale:alternate' === $property && self::og_locale( $lang ) === $content ) {
+            return;
+        }
+        $locale = self::og_locale( $lang );
+        if ( '' === $locale ) {
+            return; // Better the English one than one that does not exist.
+        }
+        if ( 'og:locale' === $property ) {
+            $processor->set_attribute( 'content', $locale );
+        } elseif ( 'og:locale:alternate' === $property && $locale === $content && '' !== self::og_locale( $this->language->get_default() ) ) {
             // This page's own locale now; the one it gave up takes its place.
             $processor->set_attribute( 'content', self::og_locale( $this->language->get_default() ) );
         }
@@ -258,14 +312,28 @@ class Anchor_Translate_Seo {
 
     private static function is_noindex( WP_HTML_Tag_Processor $processor ): bool {
         return in_array( strtolower( (string) $processor->get_attribute( 'name' ) ), [ 'robots', 'googlebot' ], true )
-            && preg_match( '/(?:^|,)\s*(?:noindex|none)\s*(?:,|$)/i', (string) $processor->get_attribute( 'content' ) );
+            && Anchor_Translate_Head_Signals::says_noindex( (string) $processor->get_attribute( 'content' ) );
     }
 
-    /** Core's robots settings (a private site, a plugin using the filter) and the X-Robots-Tag header. */
-    private static function robots_say_noindex(): bool {
-        $robots = (array) apply_filters( 'wp_robots', [] );
-        return ! empty( $robots['noindex'] ) || ! empty( $robots['none'] )
-            || preg_grep( '/^x-robots-tag:.*\b(?:noindex|none)\b/i', headers_list() );
+    /** An X-Robots-Tag meant for everyone or for Google. "bot: rules" is meant for that bot alone. */
+    private static function header_says_noindex( array $headers ): bool {
+        foreach ( $headers as $header ) {
+            if ( ! preg_match( '/^x-robots-tag\s*:(.*)$/i', $header, $m ) ) {
+                continue;
+            }
+            $rules = $m[1];
+            // Some rules carry a colon themselves.
+            if ( preg_match( '/^\s*(?!(?:max-snippet|max-image-preview|max-video-preview|unavailable_after)\s*:)([a-z0-9_-]+)\s*:(.*)$/i', $rules, $bot ) ) {
+                if ( ! in_array( strtolower( $bot[1] ), [ 'googlebot', 'robots' ], true ) ) {
+                    continue;
+                }
+                $rules = $bot[2];
+            }
+            if ( Anchor_Translate_Head_Signals::says_noindex( $rules ) ) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static function absolute( string $url ): string {
@@ -307,11 +375,12 @@ class Anchor_Translate_Seo {
         return implode( '-', $parts );
     }
 
+    /** '' when no locale is known for the code: a made-up one is worse than none. */
     public static function og_locale( string $code ): string {
-        $tag      = self::hreflang_code( $code );
-        $parts    = explode( '-', $tag );
-        $region   = preg_match( '/^[A-Z]{2}$/', (string) end( $parts ) ) && count( $parts ) > 1 ? end( $parts ) : '';
-        $fallback = self::LOCALES[ strtolower( $tag ) ] ?? self::LOCALES[ $parts[0] ] ?? $parts[0] . '_' . strtoupper( $parts[0] );
-        return (string) apply_filters( 'anchor_translate_og_locale', $region ? $parts[0] . '_' . $region : $fallback, $code );
+        $tag    = self::hreflang_code( $code );
+        $parts  = explode( '-', $tag );
+        $region = count( $parts ) > 1 && preg_match( '/^[A-Z]{2}$/', (string) end( $parts ) ) ? end( $parts ) : '';
+        $locale = $region ? $parts[0] . '_' . $region : self::LOCALES[ strtolower( $tag ) ] ?? self::LOCALES[ $parts[0] ] ?? '';
+        return (string) apply_filters( 'anchor_translate_og_locale', $locale, $code );
     }
 }

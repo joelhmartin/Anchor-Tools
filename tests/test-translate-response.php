@@ -408,7 +408,8 @@ class Test_Translate_Response extends Anchor_Translate_TestCase {
 			echo '<html lang="en"><p>Hello there</p><p>And more</p></html>';
 			ob_end_flush();
 		} );
-		$this->assertSame( '<html lang="es"><p>HELLO THERE</p><p>And more</p></html>', $html );
+		// Half stored and nothing bought: what is stored is shown, but the page does not claim to be Spanish.
+		$this->assertSame( '<html lang="en"><p>HELLO THERE</p><p>And more</p></html>', $html );
 		$this->assertCount( $calls, $this->google_calls(), 'No requests from inside an output callback.' );
 	}
 
@@ -459,7 +460,7 @@ class Test_Translate_Response extends Anchor_Translate_TestCase {
 		$this->assertSame( '', $this->visit( $url . '?utm_source=x' )->output( $html, false, true ) );
 		$this->assertSame( [ [ home_url( substr( $url, 3 ) . '?utm_source=x' ), 302 ] ], $sent );
 		// Too late to redirect: a visitor still gets a page.
-		$this->assertSame( '<html lang="es"><p>Hello there</p></html>', $this->visit( $url )->output( $html, false, false ) );
+		$this->assertSame( '<html ><p>Hello there</p></html>', $this->visit( $url )->output( $html, false, false ), 'In English, so it claims no language.' );
 	}
 
 	/* ----------------------------------------------------------------------- the toolbar */

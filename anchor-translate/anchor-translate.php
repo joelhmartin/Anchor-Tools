@@ -66,7 +66,7 @@ class Anchor_Translate_Module {
 
     public static function load_includes(): void {
         $dir = __DIR__ . '/includes/';
-        foreach ( [ 'schema', 'named-lock', 'target-codes', 'breaker', 'phrase-store', 'spend-ledger', 'segment', 'connection', 'phrase-buyer', 'request', 'language', 'page-translator', 'buying-permit', 'missing-notice', 'redirects', 'public-page', 'head-signals', 'seo', 'private-visit', 'memory', 'safety-net', 'response', 'cache-purger', 'legacy', 'shortcode', 'large-pages', 'settings-input', 'slug-conflicts', 'admin-actions', 'status-panel', 'admin' ] as $name ) {
+        foreach ( [ 'schema', 'named-lock', 'target-codes', 'breaker', 'phrase-store', 'spend-ledger', 'segment', 'connection', 'phrase-buyer', 'request', 'language', 'snippets', 'page-translator', 'buying-permit', 'missing-notice', 'redirects', 'public-page', 'head-signals', 'seo', 'sitemap', 'private-visit', 'memory', 'safety-net', 'response', 'cache-purger', 'legacy', 'shortcode', 'large-pages', 'settings-input', 'slug-conflicts', 'admin-actions', 'status-panel', 'admin' ] as $name ) {
             require_once $dir . 'class-' . $name . '.php';
         }
     }
@@ -123,7 +123,9 @@ class Anchor_Translate_Module {
 
         add_action( 'wp_enqueue_scripts', [ $this, 'enqueue_frontend' ] );
         if ( $this->is_activated() ) {
-            ( new Anchor_Translate_Seo( $this->language ) )->hook();
+            $seo = new Anchor_Translate_Seo( $this->language );
+            $seo->hook();
+            ( new Anchor_Translate_Sitemap( $this->language, $seo ) )->hook();
         }
     }
 

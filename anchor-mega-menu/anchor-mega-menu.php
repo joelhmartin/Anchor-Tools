@@ -297,7 +297,8 @@ class Anchor_Mega_Menu_Module {
                     'arrowAlign' => $meta['arrow_align'],
                     'arrowOffset' => (int)$meta['arrow_offset'],
                 ],
-                'html' => $meta['html'],
+                /** This filter is documented in anchor-universal-popups/anchor-universal-popups.php */
+                'html' => apply_filters('anchor_tools_snippet_html', $meta['html'], 'mega_menu'),
                 'css' => $meta['css'],
                 'js' => $meta['js'],
             ];

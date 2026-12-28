@@ -1213,6 +1213,15 @@ class Anchor_Universal_Popups_Module {
                 }
             }
 
+            /**
+             * HTML that reaches the visitor as JSON inside a script. Must be handed on unchanged: Anchor Translate only
+             * notes it here and translates it in the finished page.
+             *
+             * @param string $html
+             * @param string $module 'universal_popups' or 'mega_menu'.
+             */
+            $snippet_html = static function ($html) { return apply_filters('anchor_tools_snippet_html', $html, 'universal_popups'); };
+
             $items[] = [
                 'id' => (int)$p->ID,
                 'title' => $p->post_title,
@@ -1235,8 +1244,8 @@ class Anchor_Universal_Popups_Module {
                 'video_end' => in_array($m['video_end'], ['hold', 'close'], true) ? $m['video_end'] : 'default',
                 'entrance_effect' => in_array($m['entrance_effect'], ['none', 'fade', 'zoom', 'slide-up'], true) ? $m['entrance_effect'] : 'zoom',
                 'close_color' => $m['close_color'],
-                'html' => do_shortcode( $m['html'] ), // HTML supports embedded shortcodes
-                'shortcode_content' => $rendered_shortcode, // legacy pre-rendered shortcode content
+                'html' => $snippet_html( do_shortcode( $m['html'] ) ), // HTML supports embedded shortcodes
+                'shortcode_content' => $snippet_html( $rendered_shortcode ), // legacy pre-rendered shortcode content
                 'css' => $m['css'],
                 'js' => $m['js'],
                 'trigger' => [

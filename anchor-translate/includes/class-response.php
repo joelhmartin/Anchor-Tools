@@ -29,6 +29,7 @@ class Anchor_Translate_Response {
     private $personal;
     /** @var Anchor_Translate_Public_Page */
     private $public_page;
+    private $snippets;
     /** @var bool Our buffer is still on the stack. */
     private $open = false;
     /** @var bool finish() is taking the buffer, so its callback has nothing to do. */
@@ -49,6 +50,8 @@ class Anchor_Translate_Response {
         $buyer            = new Anchor_Translate_Phrase_Buyer( $language->get_default(), [ $this->permit, 'claim' ] );
         $this->translator = new Anchor_Translate_Page_Translator( $language, $buyer, $options );
         $this->public_page = new Anchor_Translate_Public_Page();
+        $this->snippets    = new Anchor_Translate_Snippets();
+        $this->snippets->hook();
     }
 
     public function start(): void {
@@ -177,7 +180,7 @@ class Anchor_Translate_Response {
         }
         $cache_only = $status >= 400 || $this->cache_only();
         try {
-            $page = $this->translator->translate( $html, $this->language->get_current(), $cache_only );
+            $page = $this->translator->translate( $html, $this->language->get_current(), $cache_only, $this->snippets );
         } catch ( Throwable $e ) {
             return $this->english( $html, $e );
         } finally {

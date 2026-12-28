@@ -119,6 +119,57 @@ test('a template that exits still gives one complete page', async ({ request }) 
   expect(html).toBe('<!DOCTYPE html><html lang="es"><head><title>OWN TEMPLATE</title></head><body><p id="own">PRINTED BY A TEMPLATE THAT EXITS</p></body></html>');
 });
 
+for (const [language, path, popup, menu, prefix] of [
+  ['Spanish', '/es/translate-snippets/', 'FREE CHECKUP TODAY WRITE TO US', 'DENTAL IMPLANTS', '/es'],
+  ['English', '/translate-snippets/', 'Free checkup today Write to us', 'Dental implants', ''],
+]) {
+  test(`a popup and a mega menu open in ${language} on ${path}`, async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto(path);
+    await acceptConsentBanner(page);
+
+    await page.locator('.e2e-translate-menu').hover();
+    await expect(page.locator('#menu-text')).toBeVisible();
+    await expect(page.locator('#menu-text')).toHaveText(menu);
+    await expect(page.locator('#menu-text a')).toHaveAttribute('href', `${prefix}/translate-basic/`);
+
+    await page.locator('.e2e-translate-popup').click();
+    await expect(page.locator('#popup-text')).toBeVisible();
+    await expect(page.locator('#popup-text')).toHaveText(popup);
+    await expect(page.locator('#popup-text a')).toHaveAttribute('href', `${prefix}/translate-form/`);
+
+    // Styles and code reach the page as they were written.
+    const data = await page.evaluate(() => [...window.UP_SNIPPETS, ...window.MM_SNIPPETS].filter(({ title }) => title === 'E2E translate').map(({ css, js }) => ({ css, js })));
+    const code = { css: '.free-checkup{color:#123456}', js: 'window.e2eSnippet = "Free checkup today";' };
+    expect(data).toEqual([code, code]);
+    expect(errors).toEqual([]);
+  });
+}
+
+test('the sitemap lists translated pages, robots.txt names it, and noindex pages are left out', async ({ request }) => {
+  const robots = await (await get(request, '/robots.txt')).text();
+  const [, address] = robots.match(/^Sitemap: (\S*anchor-translate-sitemap\.xml)$/m);
+  const index = await get(request, new URL(address).pathname);
+  expect(index.status()).toBe(200);
+  expect(index.headers()['content-type']).toContain('application/xml');
+
+  let listed = '';
+  for (const [, part] of (await index.text()).matchAll(/<loc>([^<]+)<\/loc>/g)) {
+    const response = await get(request, new URL(part).pathname);
+    expect(response.status(), part).toBe(200);
+    const xml = await response.text();
+    expect(xml.startsWith('<?xml ')).toBe(true);
+    expect(xml.trimEnd().endsWith('</urlset>')).toBe(true);
+    listed += xml;
+  }
+  expect(listed).toContain('/es/translate-basic/</loc>');
+  expect(listed).not.toContain('translate-noindex');
+  expect(listed).not.toContain('/es/cart/');
+  expect(listed).not.toContain('/es/checkout/');
+  expect((await get(request, '/anchor-translate-sitemap-999.xml')).status()).toBe(404);
+});
+
 const settings = '/wp-admin/options-general.php?page=anchor-schema&tab=translate';
 
 const logIn = async (page, scripts = true) => {

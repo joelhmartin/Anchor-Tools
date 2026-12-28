@@ -35,8 +35,34 @@ $at_renamed = $at_page( 'translate-new-name', 'Renamed article', '<p>Moved here<
 delete_post_meta( $at_renamed, '_wp_old_slug' );
 add_post_meta( $at_renamed, '_wp_old_slug', 'translate-old-name' );
 
+// A popup and a mega menu: their HTML is data for a script. The popup's own page only, not every page of the site.
+$at_page( 'translate-snippets', 'Popup and menu', '<p id="hello">Popup and menu below</p><p><button class="e2e-translate-popup" type="button">Offer</button> <a class="e2e-translate-menu" href="#menu">Services</a></p>' );
+$at_snippets = [
+	'anchor_popup'        => [ 'up_', [
+		'html'          => '<div id="popup-text">Free <strong>checkup</strong> today <a href="/translate-form/">Write to us</a></div>',
+		'trigger_type'  => 'class',
+		'trigger_value' => 'e2e-translate-popup',
+		'scope_mode'    => 'include',
+		'include_urls'  => '/translate-snippets/',
+	] ],
+	'anchor_mega_snippet' => [ 'mm_', [
+		'html'          => '<ul id="menu-text"><li><a href="/translate-basic/">Dental implants</a></li></ul>',
+		'trigger_class' => 'e2e-translate-menu',
+	] ],
+];
+foreach ( $at_snippets as $at_type => [ $at_prefix, $at_meta ] ) {
+	$at_id = $at_page( 'translate-snippet', 'E2E translate', '', $at_type );
+	foreach ( $at_meta + [ 'css' => '.free-checkup{color:#123456}', 'js' => 'window.e2eSnippet = "Free checkup today";' ] as $at_key => $at_value ) {
+		update_post_meta( $at_id, $at_prefix . $at_key, $at_value );
+	}
+}
+$at_page( 'translate-noindex', 'Not for search engines', 'Never listed' );
+update_post_meta( get_page_by_path( 'translate-noindex' )->ID, '_yoast_wpseo_meta-robots-noindex', '1' );
+
 $at_settings                         = (array) get_option( 'anchor_schema_settings', [] );
 $at_settings['modules']['translate'] = true;
+$at_settings['modules']['universal_popups'] = true;
+$at_settings['modules']['mega_menu']        = true;
 $at_settings['google_api_key']       = ( $at_settings['google_api_key'] ?? '' ) ?: 'e2e-not-a-key';
 update_option( 'anchor_schema_settings', $at_settings, false );
 update_option( 'anchor_translate_options', [

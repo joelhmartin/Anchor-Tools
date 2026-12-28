@@ -64,6 +64,8 @@ class Anchor_Translate_Page_Scan {
     public $titles = [];
     /** @var array tag start => [ 'has_value' => bool, 'texts' => [ [ start, end, decoded ] ], 'mixed' => bool ] */
     public $options = [];
+    /** @var array [ start, end ] of each script element that is not excluded. */
+    public $scripts = [];
     /** @var array|null [ 'start' => int, 'lang' => mixed, 'dir' => mixed ] of <html>. */
     public $root = null;
 
@@ -156,6 +158,9 @@ class Anchor_Translate_Page_Scan {
         $this->note_links( $name, $start, $end );
         if ( ! $hidden ) {
             $this->note_text( $name, $start, $end );
+            if ( 'script' === $name && $empty ) {
+                $this->scripts[] = [ $start, $end ];
+            }
         }
 
         if ( $excluded || ( ! $inline && ! in_array( $name, self::INLINE_OPAQUE, true ) && ! $this->opaque ) ) {

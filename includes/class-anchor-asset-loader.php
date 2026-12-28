@@ -32,6 +32,17 @@ class Anchor_Asset_Loader {
         return ANCHOR_TOOLS_PLUGIN_DIR . self::resolve( $relative );
     }
 
+    /**
+     * Registers assets/anchor-maps-ready.js, for scripts that use Google Maps to wait for it.
+     *
+     * @return string Script handle to depend on.
+     */
+    public static function maps_ready() {
+        $file = 'assets/anchor-maps-ready.js';
+        wp_register_script( 'anchor-maps-ready', self::url( $file ), [], (string) filemtime( ANCHOR_TOOLS_PLUGIN_DIR . $file ), true );
+        return 'anchor-maps-ready';
+    }
+
     private static function resolve( $relative ) {
         $relative = ltrim( $relative, '/' );
 

@@ -24,6 +24,10 @@ Usage:
 
 == Changelog ==
 
+= 3.54.5 =
+* Fix: the store finder and location maps start when Google Maps is held back by the consent banner (they stayed empty since 3.54.0).
+* Fix: the X on popups, gallery lightboxes and social feed videos closes them when the click lands on the icon.
+
 = 3.54.4 =
 * Compliance: fixed visitors sometimes getting another visitor's region. On cache-friendly pages the banner asks the site which region the visitor is in, and some hosts (Kinsta) cached that answer for an hour, so whoever asked first decided it for everyone: US visitors could get the strict EU banner with the blurred page, and EU visitors could get the US notice. Every ask now uses a one-off address, which hosts don't cache.
 

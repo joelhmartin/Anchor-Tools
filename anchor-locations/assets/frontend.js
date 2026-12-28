@@ -185,7 +185,6 @@
   function initOne(el) {
     var cfg;
     try { cfg = JSON.parse(el.getAttribute('data-al-map')); } catch (e) { return; }
-    if (!window.google || !google.maps) { return; }
 
     // A filter panel is inserted before the map element; give them a shared wrapper
     // so layout stays predictable regardless of theme.
@@ -277,6 +276,8 @@
     }
   }
 
-  function init() { document.querySelectorAll('.al-map[data-al-map]').forEach(initOne); }
+  function init() {
+    window.anchorMapsReady(function () { document.querySelectorAll('.al-map[data-al-map]').forEach(initOne); });
+  }
   if (document.readyState !== 'loading') { init(); } else { document.addEventListener('DOMContentLoaded', init); }
 })();

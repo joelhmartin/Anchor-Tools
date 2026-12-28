@@ -739,7 +739,7 @@ class Module {
 
         $locations = $this->get_locations();
         \wp_enqueue_script( 'anchor-store-maps', 'https://maps.googleapis.com/maps/api/js?key=' . \rawurlencode( $api_key ) . '&libraries=places', [], null, true );
-        \wp_enqueue_script( 'anchor-store-locator', \Anchor_Asset_Loader::url( 'anchor-store-locator/assets/frontend.js' ), [ 'anchor-store-maps' ], $js_ver, true );
+        \wp_enqueue_script( 'anchor-store-locator', \Anchor_Asset_Loader::url( 'anchor-store-locator/assets/frontend.js' ), [ 'anchor-store-maps', \Anchor_Asset_Loader::maps_ready() ], $js_ver, true );
 
         \wp_localize_script( 'anchor-store-locator', 'ANCHOR_STORE_LOCATOR', [
             'locations' => $locations,

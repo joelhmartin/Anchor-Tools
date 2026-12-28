@@ -1,6 +1,5 @@
 (function(){
   if(!window.ANCHOR_STORE_LOCATOR){ return; }
-  if(!window.google || !google.maps){ return; }
 
   var config = window.ANCHOR_STORE_LOCATOR;
   var locations = Array.isArray(config.locations) ? config.locations : [];
@@ -468,8 +467,9 @@
     useCurrentLocation();
   }
 
-  var roots = document.querySelectorAll('[data-anchor-store-locator]');
-  roots.forEach(function(root){
-    initLocator(root);
+  window.anchorMapsReady(function(){
+    document.querySelectorAll('[data-anchor-store-locator]').forEach(function(root){
+      initLocator(root);
+    });
   });
 })();

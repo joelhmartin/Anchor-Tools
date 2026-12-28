@@ -70,7 +70,7 @@ class Anchor_Translate_Module {
 
     public static function load_includes(): void {
         $dir = __DIR__ . '/includes/';
-        foreach ( [ 'schema', 'phrase-store', 'spend-ledger', 'segment', 'phrase-buyer', 'request', 'language', 'page-translator', 'page-lock', 'missing-notice', 'redirects', 'private-visit', 'memory', 'safety-net', 'response', 'cache-purger', 'legacy', 'shortcode' ] as $name ) {
+        foreach ( [ 'schema', 'phrase-store', 'spend-ledger', 'segment', 'phrase-buyer', 'request', 'language', 'page-translator', 'page-lock', 'missing-notice', 'redirects', 'seo', 'private-visit', 'memory', 'safety-net', 'response', 'cache-purger', 'legacy', 'shortcode' ] as $name ) {
             require_once $dir . 'class-' . $name . '.php';
         }
     }
@@ -126,44 +126,9 @@ class Anchor_Translate_Module {
         $shortcode->init();
 
         add_action( 'wp_enqueue_scripts', [ $this, 'enqueue_frontend' ] );
-        add_action( 'wp_head', [ $this, 'emit_default_language_hreflang' ], 1 );
-    }
-
-    /**
-     * Emit the hreflang cluster on DEFAULT-language (untranslated) pages.
-     *
-     * hreflang annotation must be reciprocal — if /es/ points at / but / does
-     * not point back at /es/, Google discards the pairing and the translated
-     * set earns no international-targeting benefit at all.
-     */
-    public function emit_default_language_hreflang() {
-        if ( ! $this->is_activated() || ! $this->language->is_default() ) {
-            return;
+        if ( $this->is_activated() ) {
+            ( new Anchor_Translate_Seo( $this->language ) )->hook();
         }
-        // Only annotate real, indexable destinations.
-        if ( is_404() || is_search() || is_feed() || is_preview() ) {
-            return;
-        }
-        if ( count( $this->language->get_enabled() ) < 2 ) {
-            return;
-        }
-
-        $source = Anchor_Translate_Language::canonical_url(
-            $this->language->get_source_url_for_current_request()
-        );
-
-        foreach ( $this->language->get_enabled() as $code => $label ) {
-            printf(
-                '<link rel="alternate" hreflang="%s" href="%s" />' . "\n",
-                esc_attr( $code ),
-                esc_url( $this->language->localize_url( $source, $code ) )
-            );
-        }
-
-        printf(
-            '<link rel="alternate" hreflang="x-default" href="%s" />' . "\n",
-            esc_url( $this->language->localize_url( $source, $this->language->get_default() ) )
-        );
     }
 
     public function enqueue_frontend() {

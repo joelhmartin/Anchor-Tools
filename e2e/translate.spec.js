@@ -141,3 +141,22 @@ test('a language added in the settings routes at once', async ({ page, request }
     await save('en:English\nes:Español');
   }
 });
+
+test('the English page and its Spanish copy offer the same hreflang set and each its own canonical', async ({ request }) => {
+  const head = async (path) => {
+    const html = await (await get(request, path)).text();
+    return {
+      hreflang: [...html.matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)"/g)].map(([, code, href]) => [code, href]),
+      canonical: [...html.matchAll(/<link rel="canonical" href="([^"]+)"/g)].map(([, href]) => new URL(href).pathname),
+    };
+  };
+  const english = await head('/translate-basic/?utm_source=ad');
+  const spanish = await head('/es/translate-basic/?utm_source=ad');
+
+  expect(english.hreflang.map(([code]) => code)).toEqual(['en', 'es', 'x-default']);
+  expect(english.hreflang.map(([, href]) => new URL(href).pathname)).toEqual(['/translate-basic/', '/es/translate-basic/', '/translate-basic/']);
+  expect(spanish.hreflang).toEqual(english.hreflang);
+  expect(JSON.stringify(english.hreflang)).not.toContain('utm_');
+  expect(english.canonical).toEqual(['/translate-basic/']);
+  expect(spanish.canonical).toEqual(['/es/translate-basic/']);
+});

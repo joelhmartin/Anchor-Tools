@@ -45,11 +45,16 @@ class Anchor_Translate_Redirects {
         }
     }
 
-    /** Cart, checkout, account and password-protected pages are about the visitor: never translated. */
+    /** Whether this request is to be sent to the English page: see is_visitor_page(). */
     public static function is_english_only(): bool {
         if ( ! Anchor_Translate_Request::is_read() ) {
             return false; // A redirect would lose what was submitted.
         }
+        return self::is_visitor_page();
+    }
+
+    /** Cart, checkout, account and password-protected pages are about the visitor: never translated or indexed. */
+    public static function is_visitor_page(): bool {
         foreach ( [ 'is_cart', 'is_checkout', 'is_account_page' ] as $is ) {
             if ( function_exists( $is ) && $is() ) {
                 return true;

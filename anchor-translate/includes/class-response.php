@@ -166,9 +166,12 @@ class Anchor_Translate_Response {
         }
 
         $stored = $page['total'] - $page['missing'];
+        $action = $page['blocked'] && $stored < self::ENOUGH * $page['total'] ? 'redirect' : 'send';
+        // A page too English to be sent here keeps pointing at the English address, should it be sent after all.
+        $out = 'send' === $action ? ( new Anchor_Translate_Seo( $this->language ) )->localize_head( $page['html'], $this->language->get_current() ) : $page['html'];
         return [
-            'action'   => $page['blocked'] && $stored < self::ENOUGH * $page['total'] ? 'redirect' : 'send',
-            'html'     => Anchor_Translate_Missing_Notice::fill( $page['html'], $page['missing'] ),
+            'action'   => $action,
+            'html'     => Anchor_Translate_Missing_Notice::fill( $out, $page['missing'] ),
             // Missing on an ordinary visit without a block is final: those phrases cannot be bought.
             'uncached' => $page['missing'] > 0 && ( $page['blocked'] || $cache_only ),
             'missing'  => $page['missing'],

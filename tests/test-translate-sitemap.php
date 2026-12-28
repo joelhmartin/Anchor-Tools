@@ -52,11 +52,14 @@ class Test_Translate_Sitemap extends Anchor_Translate_TestCase {
 		return $xml;
 	}
 
-	/** @return string[] Every address listed, all parts together. */
+	/** @return string[] Every address listed, in all the parts the index names. */
 	private static function listed( Anchor_Translate_Sitemap $sitemap ): array {
 		$urls = [];
-		for ( $part = 1; null !== ( $document = $sitemap->part( $part ) ); $part++ ) {
-			foreach ( self::xml( $document )->url as $url ) {
+		$index = $sitemap->index();
+		$parts = null === $index ? 0 : count( self::xml( $index )->sitemap );
+		for ( $part = 1; $part <= $parts; $part++ ) {
+			$document = $sitemap->part( $part );
+			foreach ( null === $document ? [] : self::xml( $document )->url as $url ) {
 				$urls[] = str_replace( 'http://example.org', '', (string) $url->loc );
 			}
 		}
@@ -81,6 +84,10 @@ class Test_Translate_Sitemap extends Anchor_Translate_TestCase {
 			'x-default' => 'http://example.org/about/',
 		], $alternates );
 		$this->assertSame( '2024-03-05T10:00:00+00:00', (string) $url->lastmod );
+		// The schema has a fixed order, with other namespaces last.
+		$this->assertSame( [ 'loc', 'lastmod', 'link' ], array_values( array_unique( array_map( static function ( $node ) {
+			return $node->localName;
+		}, iterator_to_array( dom_import_simplexml( $url )->childNodes ) ) ) ) );
 	}
 
 	public function test_what_is_not_public_is_not_listed() {
@@ -132,6 +139,26 @@ class Test_Translate_Sitemap extends Anchor_Translate_TestCase {
 		$this->add( 'copy-two', [], [ 'rank_math_canonical_url' => 'https://partner.example/about/' ] );
 		$this->add( 'itself', [], [ '_yoast_wpseo_canonical' => 'http://example.org/itself' ] );
 		$this->assertSame( [ '/es/itself/' ], self::listed( $this->sitemap( [ 'languages' => "en:English\nes:Español" ] ) ) );
+	}
+
+	/** An empty list is not a valid sitemap. The index cannot know without reading every post. */
+	public function test_a_part_without_a_single_address_does_not_exist() {
+		foreach ( range( 1, 4 ) as $i ) {
+			$this->add( "copy$i", [], [ '_yoast_wpseo_canonical' => 'http://example.org/about/' ] );
+		}
+		$this->add( 'about' );
+		$sitemap = $this->sitemap( [ 'languages' => "en:English\nes:Español" ] ); // Four posts a part.
+		$this->assertNull( $sitemap->part( 1 ) );
+		$this->assertStringContainsString( '/es/about/', $sitemap->part( 2 ) );
+	}
+
+	public function test_a_site_can_leave_posts_out() {
+		$this->add( 'about' );
+		$members = $this->add( 'members' );
+		add_filter( 'anchor_translate_sitemap_includes_post', static function ( $include, $post ) use ( $members ) {
+			return $include && $post->ID !== $members;
+		}, 10, 2 );
+		$this->assertSame( [ '/es/about/' ], self::listed( $this->sitemap( [ 'languages' => "en:English\nes:Español" ] ) ) );
 	}
 
 	public function test_cart_checkout_and_account_are_not_listed() {

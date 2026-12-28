@@ -43,7 +43,7 @@ class Anchor_Translate_Page_Scan {
     public $titles = [];
     /** @var array tag start => [ 'has_value' => bool, 'texts' => [ [ start, end, decoded ] ], 'mixed' => bool ] */
     public $options = [];
-    /** @var array [ start, end ] of each script element that is not excluded. */
+    /** @var array [ start, end, whether it is excluded ] of each script element that runs. */
     public $scripts = [];
     /** @var array|null [ 'start' => int, 'lang' => mixed, 'dir' => mixed ] of <html>. */
     public $root = null;
@@ -132,9 +132,9 @@ class Anchor_Translate_Page_Scan {
         $this->note_links( $name, $start, $end );
         if ( ! $hidden ) {
             $this->note_text( $name, $start, $end );
-            if ( 'script' === $name && $empty ) {
-                $this->scripts[] = [ $start, $end ];
-            }
+        }
+        if ( 'script' === $name && $empty && ! $this->open->in_opaque() ) {
+            $this->scripts[] = [ $start, $end, $excluded || $this->open->in_excluded() ];
         }
 
         if ( $excluded || ( ! $inline && ! in_array( $name, self::INLINE_OPAQUE, true ) && ! $this->open->in_opaque() ) ) {
@@ -151,6 +151,9 @@ class Anchor_Translate_Page_Scan {
                 $this->open->exclude_the_rest();
                 $this->runs    = [];
                 $this->options = [];
+                foreach ( array_keys( $this->scripts ) as $i ) {
+                    $this->scripts[ $i ][2] = true; // One in the head too: what it shows is added to the body.
+                }
             }
             return;
         }

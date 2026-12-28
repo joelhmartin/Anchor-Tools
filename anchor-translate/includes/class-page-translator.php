@@ -80,14 +80,14 @@ class Anchor_Translate_Page_Translator {
         [ $own, $marks ] = $this->segments( $html, $scan );
         $places   = $snippets ? $snippets->find( $html, $scan->scripts ) : [];
         $pieces   = $places ? $this->read_snippets( $snippets, array_column( $places, 2, 2 ), $lang ) : [];
-        $segments = $own;
+        $others   = [];
         foreach ( $pieces as $id => $piece ) {
             foreach ( $piece['segments'] as $key => $segment ) {
-                $segments[ $id . ':' . $key ] = $segment;
+                $others[ $id . ':' . $key ] = $segment;
             }
         }
-        $bought = $segments
-            ? $this->buyer->translate( $segments, $lang, $cache_only )
+        $bought = $own || $others
+            ? $this->buyer->translate( $own, $lang, $cache_only, $others )
             : [ 'found' => [], 'missing' => [], 'blocked' => false ];
 
         $missing = self::characters( $own, $bought['missing'] );

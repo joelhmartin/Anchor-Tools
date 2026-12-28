@@ -4,7 +4,7 @@
  *
  * An index of parts (/anchor-translate-sitemap-1.xml). The English addresses are in the site's own sitemap, and here
  * as alternates. What is left out is decided in the query, apart from a few rare cases that need the post itself: they
- * only make a part shorter.
+ * only make a part shorter, or missing if they are all it had: the index does not read every post to find out.
  */
 
 if ( ! defined( 'ABSPATH' ) ) exit;
@@ -114,6 +114,9 @@ class Anchor_Translate_Sitemap {
                 $xml .= $this->entries( $id );
             }
         }
+        if ( '' === $xml ) {
+            return null; // All left out by entries(). An empty list is not a valid sitemap.
+        }
         return self::document( 'urlset', ' xmlns:xhtml="http://www.w3.org/1999/xhtml"', $xml );
     }
 
@@ -130,12 +133,21 @@ class Anchor_Translate_Sitemap {
         if ( ! $url || ! Anchor_Translate_Seo::names_public_content( $url ) || $this->is_copy( $id, $url ) || self::is_shop_page( $id ) ) {
             return '';
         }
-        $links = '';
+        /**
+         * Whether the sitemap offers a post's translated addresses. For pages that code makes private or personal, which
+         * nothing stored says: anchor_translate_is_personal is only asked while a page is being shown.
+         *
+         * @param bool    $include Default true.
+         * @param WP_Post $post
+         */
+        if ( ! apply_filters( 'anchor_translate_sitemap_includes_post', true, get_post( $id ) ) ) {
+            return '';
+        }
+        $modified = strtotime( get_post( $id )->post_modified_gmt . ' UTC' );
+        $links    = $modified > 0 ? '<lastmod>' . gmdate( 'c', $modified ) . '</lastmod>' : ''; // Before the links, says the schema.
         foreach ( $this->seo->alternates( $url ) as $code => $href ) {
             $links .= sprintf( '<xhtml:link rel="alternate" hreflang="%s" href="%s"/>', esc_attr( $code ), esc_url( $href ) );
         }
-        $modified = strtotime( get_post( $id )->post_modified_gmt . ' UTC' );
-        $links   .= $modified > 0 ? '<lastmod>' . gmdate( 'c', $modified ) . '</lastmod>' : '';
 
         $xml = '';
         foreach ( $this->codes() as $code ) {

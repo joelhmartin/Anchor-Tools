@@ -1278,9 +1278,12 @@ class Anchor_Universal_Popups_Module {
         return $items;
     }
 
-    /** Classes that assets/frontend.js puts around a popup's HTML, outermost first: keep in step with buildModalShell(). */
+    /** Classes that assets/frontend.js puts around a popup's HTML, outermost first: keep in step with buildModalShell() and attach(). */
     private static function wrapper_classes($mode, $popup_style, $entrance){
-        $outer = ['up-modal', 'up-style-' . $popup_style, 'up-enter-' . $entrance];
+        $outer = ['up-modal', 'up-style-' . $popup_style];
+        if ($entrance !== 'none' && in_array($popup_style, ['modal', 'theater'], true)) {
+            $outer[] = 'up-enter-' . $entrance;
+        }
         return array_merge($outer, $mode === 'video' ? ['up-modal__dialog', 'up-video-after'] : ['up-content-wrap', 'up-content__inner']);
     }
 

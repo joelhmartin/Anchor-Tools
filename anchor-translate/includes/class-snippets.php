@@ -67,14 +67,14 @@ class Anchor_Translate_Snippets {
     }
 
     /**
-     * Where the page's scripts carry what was noted.
+     * Where the page's scripts carry what was noted. What an excluded script carries is marked as excluded.
      *
-     * @param array $scripts [ start, end ] of each script element.
+     * @param array $scripts [ start, end, whether it is excluded ] of each script element.
      * @return array [ start, end, hash ] of each JSON string, quotes included.
      */
     public function find( string $page, array $scripts ): array {
         $found = [];
-        foreach ( $this->noted ? $scripts : [] as [ $start, $end ] ) {
+        foreach ( $this->noted ? $scripts : [] as [ $start, $end, $excluded ] ) {
             $script = substr( $page, $start, $end - $start );
             if ( ! preg_match_all( self::ASSIGNMENT, $script, $m, PREG_OFFSET_CAPTURE ) ) {
                 continue;
@@ -90,6 +90,9 @@ class Anchor_Translate_Snippets {
                     $html = json_decode( substr( $script, $from, $to - $from ) );
                     if ( is_string( $html ) && isset( $this->noted[ md5( $html ) ] ) ) {
                         $found[] = [ $start + $from, $start + $to, md5( $html ) ];
+                        if ( $excluded ) {
+                            $this->excluded[ md5( $html ) ] = true;
+                        }
                     }
                 }
             }
@@ -128,9 +131,13 @@ class Anchor_Translate_Snippets {
         return [ [], $length ];
     }
 
-    /** @return string|null A JSON string that is safe inside a script, or null when it cannot be written. */
+    /**
+     * Without apostrophes, so that it cannot end a single-quoted string either, should the array turn out to be in one.
+     *
+     * @return string|null A JSON string that is safe inside a script, or null when it cannot be written.
+     */
     public static function encode( string $html ): ?string {
-        $json = wp_json_encode( $html, JSON_HEX_TAG | JSON_UNESCAPED_SLASHES );
+        $json = wp_json_encode( $html, JSON_HEX_TAG | JSON_HEX_APOS | JSON_UNESCAPED_SLASHES );
         return is_string( $json ) && json_decode( $json ) === $html ? $json : null;
     }
 

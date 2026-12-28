@@ -329,6 +329,9 @@ class Test_Translate_Snippets extends Anchor_Translate_TestCase {
 		return [
 			'another style'          => [ [], 'up-style-theater' ],
 			'the close button'       => [ [], 'up-modal__close' ],
+			'entrance of a drawer'   => [ [ 'popup_style' => 'drawer-left' ], 'up-enter-zoom' ],
+			'entrance of a fly-in'   => [ [ 'popup_style' => 'flyin-bottom', 'entrance_effect' => 'fade' ], 'up-enter-fade' ],
+			'no entrance'            => [ [ 'entrance_effect' => 'none' ], 'up-enter-none' ],
 			'content of a video one' => [ [], 'up-video-after' ],
 			'content of a text one'  => [ [ 'mode' => 'youtube', 'video_id' => 'abc' ], 'up-content__inner' ],
 		];
@@ -351,13 +354,78 @@ class Test_Translate_Snippets extends Anchor_Translate_TestCase {
 		$this->assertStringNotContainsString( 'All about', $this->sent() );
 	}
 
-	/** The scripts add their panels to the body itself. */
-	public function test_an_excluded_body_excludes_popups_and_menus() {
+	public function excluded_pages(): array {
+		return [
+			'body, scripts at its end'   => [ '<html lang="en"><body class="home page-id-5">', false ],
+			'body, scripts in the head'  => [ '<html lang="en"><body class="home page-id-5">', true ],
+			'html, scripts at the end'   => [ '<html lang="en" class="page-id-5"><body>', false ],
+			'html, scripts in the head'  => [ '<html lang="en" class="page-id-5"><body>', true ],
+		];
+	}
+
+	/**
+	 * The scripts add their panels to the body itself. As elsewhere, links in excluded parts keep the language.
+	 *
+	 * @dataProvider excluded_pages
+	 */
+	public function test_an_excluded_page_excludes_popups_and_menus( string $opening, bool $in_head ) {
 		$this->popup();
 		$this->menu();
-		$page = str_replace( '<body>', '<body class="home page-id-5">', $this->render() );
-		$this->visit( '/es/about/', [], '.page-id-5' )->decide( 200, 'text/html', $page );
+		$response = $this->visit( '/es/about/', [], '.page-id-5' ); // Before rendering, or nothing is noted.
+		$page     = str_replace( '<html lang="en"><body>', $opening, $this->render() );
+		if ( $in_head ) {
+			preg_match_all( '#<script.*?</script>#s', $page, $m );
+			$scripts = array_filter( $m[0], static function ( $script ) {
+				return false !== strpos( $script, '_SNIPPETS = ' );
+			} );
+			$page    = str_replace( $scripts, '', $page );
+			$page    = str_replace( '<body', '<head>' . implode( "\n", $scripts ) . '</head><body', $page );
+		}
+		$after = self::data( $response->decide( 200, 'text/html', $page )['html'] );
 		$this->assertSame( [], $this->google_calls() );
+		$this->assertSame( str_replace( '/book/', '/es/book/', self::POPUP ), $after['UP_SNIPPETS'][0]['html'] );
+		$this->assertSame( str_replace( '/implants/', '/es/implants/', self::MENU ), $after['MM_SNIPPETS'][0]['html'] );
+	}
+
+	/** With too little allowance for everything, the page itself comes first, however its text has to be bought. */
+	public function test_the_whole_page_is_bought_before_any_popup() {
+		$this->popup();
+		$body     = '<p>Hello there</p><p>Broken <b>markup</p>';
+		$response = $this->visit( '/es/about/' );
+		$page     = $this->render( $body );
+		$this->cap( 28 ); // "Hello there", "Broken " and "markup" are 24.
+		$html = $response->decide( 200, 'text/html', $page )['html'];
+		$this->assertStringContainsString( '<p>HELLO THERE</p><p>BROKEN <b>MARKUP</p>', $html );
+	}
+
+	/** Buying what is left of a sentence Google broke finishes what was paid for, but not before the page. */
+	public function test_a_popup_sentence_that_came_back_broken_waits_for_the_page() {
+		$sentence = 'Free <b>checkup</b> today';
+		Anchor_Translate_Phrase_Store::put_many( [ Anchor_Translate_Segment::encode( $sentence, [] )->wire => Anchor_Translate_Segment::REJECTED ], 'es' );
+		$this->popup( [ 'html' => "<p>$sentence</p>" ] );
+		$response = $this->visit( '/es/about/' );
+		$page     = $this->render();
+		$this->cap( 12 );
+		$html = $response->decide( 200, 'text/html', $page )['html'];
+		$this->assertStringContainsString( '<p>HELLO THERE</p>', $html );
+		$this->assertStringNotContainsString( 'today', $this->sent() );
+
+		$this->cap( 100000 );
+		$html = $this->visit( '/es/about/' )->decide( 200, 'text/html', $this->render() )['html'];
+		$this->assertSame( '<p>FREE <b>CHECKUP</b> TODAY</p>', self::data( $html )['UP_SNIPPETS'][0]['html'] );
+	}
+
+	/** Matching inside a string is harmless as long as the string stays whole. */
+	public function test_a_translation_cannot_end_a_single_quoted_string_around_the_json() {
+		remove_all_filters( 'pre_http_request' );
+		$this->stub_google( static function ( $text ) {
+			return "L'été \\ " . $text;
+		} );
+		$response = $this->visit( '/es/about/' );
+		apply_filters( 'anchor_tools_snippet_html', '<p>Hello</p>', 'mega_menu' );
+		$html = $response->decide( 200, 'text/html', "<html><body><p>5</p><script>var s = ';var MM_SNIPPETS = [{\"html\":\"<p>Hello</p>\"}];';</script></body></html>" )['html'];
+		$this->assertSame( 1, preg_match( "/var s = '((?:[^'\\\\\n]|\\\\.)*)';<\/script>/", $html, $m ), $html );
+		$this->assertStringContainsString( 'L\u0027', $m[1] );
 	}
 
 	/** Nothing may be bought for the excluded one, and the page does not say which of the two is which. */
@@ -397,7 +465,7 @@ class Test_Translate_Snippets extends Anchor_Translate_TestCase {
 		$found = static function ( string $script ): int {
 			$snippets = new Anchor_Translate_Snippets();
 			$snippets->note( '<p>Hello</p>' );
-			return count( $snippets->find( $script, [ [ 0, strlen( $script ) ] ] ) );
+			return count( $snippets->find( $script, [ [ 0, strlen( $script ), false ] ] ) );
 		};
 		$array = '[ { "id": 1, "js": "x=[{\\"", "trigger": {"a":[]}, "html" : "<p>Hello</p>" } ]';
 		foreach ( [ "<script>\n/* <![CDATA[ */\nvar UP_SNIPPETS = $array;\n/* ]]> */", "<script>var UP_SNIPPETS=$array", "<script>window.UP_SNIPPETS = $array", "<script>a();var MM_SNIPPETS = $array" ] as $script ) {
@@ -413,11 +481,11 @@ class Test_Translate_Snippets extends Anchor_Translate_TestCase {
 		for ( $i = 0; $i < 800; $i++ ) {
 			$start     = strlen( $page );
 			$page     .= '<script>var a = [' . str_repeat( '{"html":"<p>x</p>"},', 60 ) . '];</script>';
-			$scripts[] = [ $start, strlen( $page ) ];
+			$scripts[] = [ $start, strlen( $page ), false ];
 		}
 		$start     = strlen( $page );
 		$page     .= '<script>var MM_SNIPPETS = [{"html":"<p>Hello</p>"}];</script>';
-		$scripts[] = [ $start, strlen( $page ) ];
+		$scripts[] = [ $start, strlen( $page ), false ];
 		$began     = microtime( true );
 		$this->assertCount( 1, $snippets->find( $page, $scripts ) );
 		$this->assertLessThan( 0.3, microtime( true ) - $began );
@@ -429,8 +497,18 @@ class Test_Translate_Snippets extends Anchor_Translate_TestCase {
 		}, 1, 3 );
 	}
 
+	/**
+	 * PHP refuses a limit below what the process already holds, and the whole suite in one process holds more than any
+	 * site's limit by now. What the code looks at is what is left, so that is what is set.
+	 */
+	private function leave_memory( int $bytes, int $at_least = 0 ): void {
+		gc_mem_caches();
+		$limit = max( $at_least, memory_get_usage( true ) + $bytes );
+		$this->assertNotFalse( ini_set( 'memory_limit', (string) $limit ), 'The limit is in force.' ); // phpcs:ignore WordPress.PHP.IniSet
+	}
+
 	public function test_the_memory_estimate_counts_the_snippets() {
-		ini_set( 'memory_limit', (string) ( memory_get_usage() + 64000000 ) ); // phpcs:ignore WordPress.PHP.IniSet
+		$this->leave_memory( 32000000 );
 		$this->assertTrue( Anchor_Translate_Memory::fits( '<p>a</p>', [ '<p>b</p>' ] ) );
 		$this->assertFalse( Anchor_Translate_Memory::fits( '<p>a</p>', [ '<p>b</p>', str_repeat( '<', 100000 ) ] ) );
 	}
@@ -440,7 +518,7 @@ class Test_Translate_Snippets extends Anchor_Translate_TestCase {
 		$page     = '<html><body><p>Hi there</p><script>var MM_SNIPPETS = [{"html":"<p>Hello</p>"}];</script></body></html>';
 		apply_filters( 'anchor_tools_snippet_html', '<p>Hello</p>', 'mega_menu' );
 		apply_filters( 'anchor_tools_snippet_html', str_repeat( '<', 2000000 ), 'mega_menu' );
-		$this->assertNotFalse( ini_set( 'memory_limit', WP_MAX_MEMORY_LIMIT ), 'The limit is in force.' ); // phpcs:ignore WordPress.PHP.IniSet
+		$this->leave_memory( 128000000, wp_convert_hr_to_bytes( WP_MAX_MEMORY_LIMIT ) ); // Lower, and the translator raises it to that.
 		$out = $response->decide( 200, 'text/html', $page )['html'];
 		$this->assertSame( str_replace( [ '<html>', 'Hi there' ], [ '<html lang="es">', 'HI THERE' ], $page ), $out );
 	}

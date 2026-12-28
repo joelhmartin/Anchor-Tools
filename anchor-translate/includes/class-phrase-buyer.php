@@ -75,36 +75,32 @@ class Anchor_Translate_Phrase_Buyer {
     /**
      * @param Anchor_Translate_Segment[] $segments   Under any keys.
      * @param bool                       $cache_only Use what is stored; never call Google.
+     * @param Anchor_Translate_Segment[] $after      Under other keys: bought in the same requests, but only once all of
+     *                                               $segments has had its turn.
      * @return array{found: array<int|string,string>, missing: array, blocked: bool}
      *         found: key => decoded output. missing: keys without a translation. A segment that is not
      *         translatable() is in neither: keep the original. blocked: something to buy was refused or
      *         buying stopped (cap, breaker, lock, time, no key, unknown language, error). A string too large to
      *         ever buy is only missing, so it cannot block its page forever.
      */
-    public function translate( array $segments, string $lang, bool $cache_only ): array {
+    public function translate( array $segments, string $lang, bool $cache_only, array $after = [] ): array {
         $this->blocked  = false;
         $this->rejected = [];
         $this->have     = [];
 
-        $direct = [];
-        $pieces = [];
-        foreach ( $segments as $segment ) {
-            if ( '' !== $segment->wire ) {
-                $direct[ $segment->wire ] = $segment;
-                continue;
-            }
-            foreach ( $segment->runs() as $run ) {
-                $pieces[ $run->wire ] = $run;
-            }
-        }
+        [ $direct, $pieces ]             = self::to_buy( $segments );
+        [ $direct_after, $pieces_after ] = self::to_buy( $after );
+        $wanted                          = $direct + $pieces + $direct_after + $pieces_after;
 
-        $this->have = $this->stored( $direct + $pieces, $lang );
+        $this->have = $this->stored( $wanted, $lang );
+        $rejected   = $this->rejected;
         try {
             // Sentences rejected earlier come first: that finishes what was already paid for.
             $this->fall_back( array_intersect_key( $direct, $this->rejected ), $lang, $cache_only );
             if ( ! $cache_only ) {
-                $this->buy( array_diff_key( $direct + $pieces, $this->have, $this->rejected ), $lang );
+                $this->buy( array_diff_key( $wanted, $this->have, $this->rejected ), $lang );
             }
+            $this->fall_back( array_diff_key( array_intersect_key( $direct_after, $rejected ), $direct ), $lang, $cache_only );
         } finally {
             $this->end_attempt();
         }
@@ -112,7 +108,7 @@ class Anchor_Translate_Phrase_Buyer {
 
         $found   = [];
         $missing = [];
-        foreach ( $segments as $key => $segment ) {
+        foreach ( $segments + $after as $key => $segment ) {
             Anchor_Translate_Memory::check();
             if ( ! $segment->translatable() ) {
                 continue;
@@ -128,6 +124,22 @@ class Anchor_Translate_Phrase_Buyer {
         }
 
         return [ 'found' => $found, 'missing' => $missing, 'blocked' => $this->blocked ];
+    }
+
+    /** @return array [ wire => sentence bought whole, wire => text run of a sentence that cannot be ]. */
+    private static function to_buy( array $segments ): array {
+        $direct = [];
+        $pieces = [];
+        foreach ( $segments as $segment ) {
+            if ( '' !== $segment->wire ) {
+                $direct[ $segment->wire ] = $segment;
+                continue;
+            }
+            foreach ( $segment->runs() as $run ) {
+                $pieces[ $run->wire ] = $run;
+            }
+        }
+        return [ $direct, $pieces ];
     }
 
     /**

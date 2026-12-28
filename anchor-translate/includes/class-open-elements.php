@@ -63,6 +63,10 @@ class Anchor_Translate_Open_Elements {
         return $this->excluded > 0 || $this->opaque > 0;
     }
 
+    public function in_excluded(): bool {
+        return $this->excluded > 0;
+    }
+
     public function in_opaque(): bool {
         return $this->opaque > 0;
     }

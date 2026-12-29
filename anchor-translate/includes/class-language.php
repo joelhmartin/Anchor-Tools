@@ -6,6 +6,7 @@
 if ( ! defined( 'ABSPATH' ) ) exit;
 
 require_once __DIR__ . '/class-request.php';
+require_once __DIR__ . '/class-network.php';
 
 class Anchor_Translate_Language {
 
@@ -31,6 +32,7 @@ class Anchor_Translate_Language {
     private $options;
     private $languages;
     private $current;
+    private $network;
 
     /** A URL, or the query on its own ("?a=b"), without attribution args. Every other byte stays as it is. */
     public static function strip_tracking_params( string $url ): string {
@@ -50,6 +52,7 @@ class Anchor_Translate_Language {
 
     public function __construct( array $options ) {
         $this->options = $options;
+        $this->network = new Anchor_Translate_Network();
     }
 
     /** Record the language Anchor_Translate_Request took from the URL. Unknown codes are ignored. */
@@ -136,7 +139,8 @@ class Anchor_Translate_Language {
      * and the result is root-relative, unless $base is on another host. Without it the result is absolute.
      *
      * Anything that is not a page of this site comes back exactly as given: other schemes and hosts, paths
-     * outside WordPress, WordPress's own endpoints, files, template placeholders. Query and fragment bytes are
+     * outside WordPress, WordPress's own endpoints, files, template placeholders. (On a network, another site's
+     * page gets that site's own prefix.) Query and fragment bytes are
      * kept, apart from tracking args. $exact is for redirects and cache purges: the trailing slash and the
      * tracking args stay as given too (a redirect that only changes the slash would otherwise loop).
      */
@@ -164,7 +168,14 @@ class Anchor_Translate_Language {
         }
         // A query on the current page keeps that page's path exactly.
         $as_is = $exact || ( null === $target['authority'] && '' === $target['path'] );
-        $path  = $this->prefix_path( $path, $lang, rtrim( $home['path'] ?? '', '/' ) . '/', $as_is );
+        $other = $this->network->other_site( $path );
+        if ( null === $other ) {
+            $path = $this->prefix_path( $path, $lang, rtrim( $home['path'] ?? '', '/' ) . '/', $as_is );
+        } else {
+            [ $other_home, $other_language ] = $other;
+            // Without a translation there, the link stays as it is.
+            $path = $other_language && $other_language->is_enabled( $lang ) ? $other_language->prefix_path( $path, $lang, $other_home, true ) : null;
+        }
         if ( null === $path ) {
             return $url;
         }

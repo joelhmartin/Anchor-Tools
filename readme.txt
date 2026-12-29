@@ -24,6 +24,9 @@ Usage:
 
 == Changelog ==
 
+= 3.56.1 =
+* Translate: on a network with sites in sub-directories, links from translated pages to another site of the network no longer lead to a missing page. They go to that site's own translation, or stay as they are when it has none.
+
 = 3.56.0 =
 * Translate: translated pages are listed in their own sitemap (/anchor-translate-sitemap.xml), which robots.txt points to. Private, noindex, cart, checkout and account pages are left out.
 * Translate: popups and mega menus are translated with the page, within the same spending limits.

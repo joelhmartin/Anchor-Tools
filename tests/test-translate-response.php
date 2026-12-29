@@ -346,11 +346,13 @@ class Test_Translate_Response extends Anchor_Translate_TestCase {
 		$private = $this->visit( $url, [ 'Cache-Control: private' ] )->decide( 200, 'text/html', $html );
 		$this->assertStringContainsString( '<p>HELLO THERE</p>', $private['html'] );
 		$this->assertStringNotContainsString( 'hreflang', $private['html'] );
+		$this->assertTrue( $private['private'], 'No cache may store it.' );
 
 		$_COOKIE = [ 'woocommerce_items_in_cart' => '1' ];
 		$theirs  = $this->visit( $url )->decide( 200, 'text/html', $html );
 		$this->assertStringContainsString( '<p>HELLO THERE</p>', $theirs['html'] );
 		$this->assertStringContainsString( 'hreflang', $theirs['html'], 'The page is public; only this visitor is not.' );
+		$this->assertFalse( $theirs['private'] );
 	}
 
 	public function test_a_page_with_an_unbought_body_is_not_the_translated_page_however_long_its_menu() {

@@ -165,12 +165,15 @@ class Anchor_Translate_Response {
         }
         if ( $result['uncached'] ) {
             self::prevent_caching();
+        } elseif ( ! empty( $result['private'] ) && $status < 400 ) {
+            // The host may know the English address of a private page (/account/) and not this one.
+            Anchor_Translate_Public_Page::refuse_every_cache();
         }
         return $result['html'];
     }
 
     /**
-     * @return array{action: 'pass'|'send'|'redirect', html: string, uncached: bool, missing: int}
+     * @return array{action: 'pass'|'send'|'redirect', html: string, uncached: bool, missing: int, private?: bool}
      *         pass: not a page, leave it alone. redirect: send the visitor to the English page (html is what
      *         there is, for when it is too late to redirect).
      */
@@ -200,7 +203,8 @@ class Anchor_Translate_Response {
         $out = $english && ( $page['blocked'] || $cache_only )
             ? $seo->disown( $page['html'], $html )
             : $seo->localize_head( $page['html'], $this->language->get_current() );
-        if ( ! $this->public_page->may_be_bought( $this->headers() ) ) {
+        $private = ! $this->public_page->may_be_bought( $this->headers() );
+        if ( $private ) {
             // It may have turned private after its head was printed. (A visitor's own cookies do not count: the
             // page is still public.)
             $out = Anchor_Translate_Seo::without_block( $out );
@@ -211,6 +215,7 @@ class Anchor_Translate_Response {
             // Missing on an ordinary visit without a block is final: those phrases cannot be bought.
             'uncached' => $page['missing'] > 0 && ( $page['blocked'] || $cache_only ),
             'missing'  => $page['missing'],
+            'private'  => $private,
         ];
     }
 

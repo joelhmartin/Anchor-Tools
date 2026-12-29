@@ -25,6 +25,7 @@ Usage:
 == Changelog ==
 
 = 3.56.1 =
+* Translate: Kinsta stored pages that were only a stand-in, whatever their headers said. After a short interruption at Google, visitors kept getting the English or half translated page. Such pages are no longer stored.
 * Translate: on a network with sites in sub-directories, links from translated pages to another site of the network no longer lead to a missing page. They go to that site's own translation, or stay as they are when it has none.
 
 = 3.56.0 =

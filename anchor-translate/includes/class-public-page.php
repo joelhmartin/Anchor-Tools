@@ -70,9 +70,20 @@ class Anchor_Translate_Public_Page {
         }
     }
 
+    /**
+     * Kinsta, for one, stores a page or a redirect whatever its Cache-Control, Expires, X-Accel-Expires and
+     * Set-Cookie say. nginx, which such hosts run, never stores one with this.
+     */
+    public static function refuse_every_cache(): void {
+        if ( ! headers_sent() ) {
+            header( 'Vary: *' );
+        }
+    }
+
     /** Forbid caching for reasons of our own, without it counting against the page. */
     public static function send_own_no_cache(): void {
         self::quietly( 'nocache_headers' );
+        self::refuse_every_cache();
         self::$own_header = (string) ( self::quietly( 'wp_get_nocache_headers' )['Cache-Control'] ?? '' );
         self::define_own();
     }

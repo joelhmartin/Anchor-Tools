@@ -375,7 +375,8 @@ class Test_Translate_Page extends Anchor_Translate_TestCase {
 			'bold words in a sentence'   => [ 'Get <b>Better Care</b> <a href="#1">Every Day</a>', [ 'Get <b id="1">Better Care</b> <a id="2">Every Day</a>' ] ],
 			'a heading in two styles'    => [ '<em>Growth,</em> <strong>operated by us</strong>', [ '<b id="1">Growth,</b> <b id="2">operated by us</b>' ] ],
 			'a heading word by word'     => [ '<span>Growth</span> <span>Is</span> <span>Good</span>', [ '<b id="1">Growth</b> <b id="2">Is</b> <b id="3">Good</b>' ] ],
-			'a number and its words'     => [ '<b>25</b> <span>Years Of Care</span> <span>In Town</span>', [ '<b id="1">25</b> <b id="2">Years Of Care</b> <b id="3">In Town</b>' ] ],
+			'a numbered label'           => [ '<span>04</span> <span>Practice Growth</span>', [ 'Practice Growth' ] ],
+			'a number and its words'     => [ '<b>25</b> <span>years of care</span>', [ '<b id="1">25</b> <b id="2">years of care</b>' ] ],
 			'code between bold words'    => [ '<b>Run This</b> <code>npm</code> <b>Then That</b>', [ '<b id="1">Run This</b> <br id="2"> <b id="3">Then That</b>' ] ],
 		];
 	}

@@ -32,7 +32,7 @@ class Anchor_Translate_Labels {
 
     /**
      * @return array|null Element: name, start, end, text (all in it), loose (it has words outside its child
-     *                    elements), children (those with text). Null when the tags do not pair up.
+     *                    elements), children (those with words or numbers). Null when the tags do not pair up.
      */
     private static function tree( string $html ): ?array {
         if ( false === preg_match_all( Anchor_Translate_Segment::TOKEN, $html, $matches, PREG_OFFSET_CAPTURE ) ) {
@@ -84,9 +84,7 @@ class Anchor_Translate_Labels {
             $parent['loose'] = true;
             return;
         }
-        if ( 'svg' === $element['name'] || 'math' === $element['name'] || 1 !== preg_match( '/\p{L}/u', $element['text'] ) ) {
-            // A number may belong to the words beside it.
-            $parent['loose'] = $parent['loose'] || ( 'svg' !== $element['name'] && 1 === preg_match( '/\p{N}/u', $element['text'] ) );
+        if ( 'svg' === $element['name'] || 'math' === $element['name'] || 1 !== preg_match( '/[\p{L}\p{N}]/u', $element['text'] ) ) {
             return;
         }
         $parent['text']      .= ' ' . $element['text'];
@@ -114,6 +112,9 @@ class Anchor_Translate_Labels {
             if ( Anchor_Translate_Segment::is_address( $text ) ) {
                 $long = true;
                 continue;
+            }
+            if ( 1 !== preg_match( '/\p{L}/u', $text ) ) {
+                continue; // A number goes with whatever the others are.
             }
             if ( 1 !== preg_match( '/^[^\p{L}]*\p{Lu}/u', $text ) ) {
                 return false;

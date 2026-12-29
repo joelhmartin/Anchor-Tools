@@ -606,7 +606,7 @@ class Anchor_Translate_Segment {
      * Nothing but email and web addresses, with any punctuation around them: there is nothing to translate,
      * and nothing that should leave the site.
      */
-    private static function is_address( string $text ): bool {
+    public static function is_address( string $text ): bool {
         if ( false === strpos( $text, '.' ) ) {
             return false;
         }

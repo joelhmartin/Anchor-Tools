@@ -25,6 +25,7 @@ Usage:
 == Changelog ==
 
 = 3.56.1 =
+* Translate: the labels of a card or menu entry are translated one by one. Sent as one sentence, words could move from one label into another.
 * Translate: email and web addresses in a sentence are kept exactly as written. An address with a line break allowed in it could come back with its first part translated.
 * Translate: Kinsta stored pages that were only a stand-in, whatever their headers said. After a short interruption at Google, visitors kept getting the English or half translated page. Such pages are no longer stored.
 * Translate: on a network with sites in sub-directories, links from translated pages to another site of the network no longer lead to a missing page. They go to that site's own translation, or stay as they are when it has none.

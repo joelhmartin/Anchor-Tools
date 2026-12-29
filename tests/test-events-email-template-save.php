@@ -92,7 +92,10 @@ class Test_Events_Email_Template_Save extends Anchor_Events_TestCase {
 
 	public function test_style_block_is_kept_with_media_attribute() {
 		$saved = $this->saved_confirmation( '<html><head><style type="text/css" media="screen">@media (max-width:480px){.btn{width:100%}}</style></head><body><p>Hi</p></body></html>' );
-		$this->assertStringContainsString( '<style type="text/css" media="screen">', $saved );
+		// WordPress 7.2 puts attributes in alphabetical order.
+		$style = new WP_HTML_Tag_Processor( $saved );
+		$this->assertTrue( $style->next_tag( 'style' ) );
+		$this->assertSame( [ 'text/css', 'screen' ], [ $style->get_attribute( 'type' ), $style->get_attribute( 'media' ) ] );
 		$this->assertStringContainsString( '@media (max-width:480px){.btn{width:100%}}', $saved );
 		$this->assertStringContainsString( '</style>', $saved );
 	}

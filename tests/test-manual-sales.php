@@ -219,7 +219,8 @@ class Test_Manual_Sales extends Anchor_Events_TestCase {
 		$seat_id  = $this->make_seat( $event_id, [ 'source' => 'manual', 'name' => 'Lee Example', 'email' => 'lee@example.test' ] );
 
 		$this->assertTrue( $this->manual_sales()->available( $event_id ) );
-		$this->assertSame( [ $dentist, $staff ], array_keys( $this->manual_sales()->line_choices( $event_id ) ) );
+		// In any order: it goes by date, and these two may or may not share a second.
+		$this->assertEqualsCanonicalizing( [ $dentist, $staff ], array_keys( $this->manual_sales()->line_choices( $event_id ) ) );
 
 		$none = $this->manual_sales()->record( $seat_id, 950, 'check' );
 		$this->assertSame( 'pick_product', $none->reason(), 'Two possible tickets and none chosen: refuse, do not guess.' );

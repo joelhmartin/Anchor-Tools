@@ -358,8 +358,8 @@ class Test_Courses_Stream_Veto extends Anchor_Courses_TestCase {
 		$this->assertStringContainsString( 'Finish the earlier lessons in', $html );
 		$this->assertStringContainsString( esc_html( get_the_title( $course ) ), $html );
 		$this->assertStringContainsString(
-			str_replace( '&#038;', '&amp;', esc_url( \Anchor\Courses\Frontend\Access::lesson_url( $prework, $course ) ) ), // wp_kses_post() normalises the entity.
-			$html,
+			'href="' . \Anchor\Courses\Frontend\Access::lesson_url( $prework, $course ) . '"',
+			html_entity_decode( $html, ENT_QUOTES | ENT_HTML5 ), // How wp_kses_post() writes the "&" depends on the WordPress version.
 			'The notice links the unfinished lesson, in its course context.'
 		);
 

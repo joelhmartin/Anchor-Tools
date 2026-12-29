@@ -49,6 +49,9 @@ class Anchor_Translate_Segment {
     /** What \s matches beyond ASCII. */
     const WIDE_SPACES = [ "\u{0085}", "\u{00A0}", "\u{1680}", "\u{180E}", "\u{2000}", "\u{2001}", "\u{2002}", "\u{2003}", "\u{2004}", "\u{2005}", "\u{2006}", "\u{2007}", "\u{2008}", "\u{2009}", "\u{200A}", "\u{2028}", "\u{2029}", "\u{202F}", "\u{205F}", "\u{3000}" ];
 
+    /** Email and web addresses among other words, and "name@" before a tag such as <wbr>. */
+    const ADDRESS = '~([a-z0-9._%+-]+@(?:(?:[a-z0-9-]+\.)+[a-z]{2,}|(?=\s*$))|https?://\S*[^\s.,;:!?)\]"\'])~iu';
+
     /** Elements whose content is never sent. */
     const OPAQUE_TAGS = [ 'audio', 'canvas', 'code', 'iframe', 'kbd', 'math', 'noscript', 'object', 'pre', 'samp', 'script', 'select', 'style', 'svg', 'template', 'textarea', 'video' ];
 
@@ -296,10 +299,8 @@ class Anchor_Translate_Segment {
 
         if ( 'keep' === $item['t'] ) {
             self::mark_filled( $state['stack'] );
-            $state['out'] .= $this->out( $item['text'] );
-        } else {
-            $state['out'] .= $item['html'];
         }
+        $state['out'] .= $item['html'];
         if ( 'br' !== $name ) {
             $state['stack'][] = [ 'name' => $name, 'item' => $item, 'filled' => 'keep' === $item['t'] ];
         }
@@ -436,35 +437,43 @@ class Anchor_Translate_Segment {
 
     /**
      * Turn every element that holds no text, with all that is in it, into one atom of its original bytes:
-     * nothing can then be moved into it or pulled out of it. Links 'open' and 'close' items to each other.
+     * nothing can then be moved into it or pulled out of it. The same for an element with nothing but an
+     * address, which is kept as it is. Links 'open' and 'close' items to each other.
      */
     private function collapse(): void {
         $out  = [];
         $open = [];
         foreach ( $this->items as $item ) {
             if ( 'open' === $item['t'] ) {
-                $open[] = [ count( $out ), false ];
+                $open[] = [ count( $out ), false, '' ];
                 $out[]  = $item;
                 continue;
             }
             if ( 'close' !== $item['t'] ) {
-                if ( $open && 'text' === $item['t'] && '' !== self::trim_text( $item['text'] ) ) {
-                    $open[ count( $open ) - 1 ][1] = true;
+                if ( $open && 'text' === $item['t'] ) {
+                    $last              = count( $open ) - 1;
+                    $open[ $last ][1]  = $open[ $last ][1] || '' !== self::trim_text( $item['text'] );
+                    $open[ $last ][2] .= $item['text'];
                 }
                 $out[] = $item;
                 continue;
             }
-            [ $start, $has_text ] = array_pop( $open );
-            if ( ! $has_text ) {
+            [ $start, $has_text, $text ] = array_pop( $open );
+            $address = $has_text && self::search( '/\p{L}/u', $text, $m ) && self::is_address( $text );
+            if ( $open ) {
+                $open[ count( $open ) - 1 ][1] = $open[ count( $open ) - 1 ][1] || $has_text;
+                $open[ count( $open ) - 1 ][2] .= $text;
+            }
+            if ( ! $has_text || $address ) {
                 $html = '';
                 foreach ( array_splice( $out, $start ) as $inner ) {
                     $html .= $inner['raw'] ?? $inner['html'];
                 }
-                $out[] = [ 't' => 'atom', 'name' => 'br', 'html' => $html . $item['html'] ];
+                $html .= $item['html'];
+                $out[] = $address
+                    ? [ 't' => 'keep', 'name' => 'span', 'text' => $text, 'html' => $html ]
+                    : [ 't' => 'atom', 'name' => 'br', 'html' => $html ];
                 continue;
-            }
-            if ( $open ) {
-                $open[ count( $open ) - 1 ][1] = true;
             }
             $out[ $start ]['match'] = count( $out );
             $item['open']           = $start;
@@ -535,7 +544,25 @@ class Anchor_Translate_Segment {
         return $phrases;
     }
 
-    /** Break text items at preserved phrases and set aside each run's surrounding whitespace. */
+    /** @return array[] [ 'keep'|'text', text ] */
+    private static function split_addresses( string $text ): array {
+        if ( false === strpos( $text, '@' ) && false === strpos( $text, '://' ) || self::is_address( $text ) ) {
+            return [ [ 'text', $text ] ];
+        }
+        $parts = preg_split( self::ADDRESS, $text, -1, PREG_SPLIT_DELIM_CAPTURE );
+        if ( false === $parts ) {
+            throw new UnexpectedValueException( 'The regex engine gave up.' );
+        }
+        $pieces = [];
+        foreach ( $parts as $index => $part ) {
+            if ( '' !== $part ) {
+                $pieces[] = [ $index % 2 ? 'keep' : 'text', $part ];
+            }
+        }
+        return $pieces;
+    }
+
+    /** Break text items at addresses and preserved phrases and set aside each run's surrounding whitespace. */
     private function split_text( array $phrases ): void {
         $out = [];
         foreach ( $this->items as $item ) {
@@ -543,7 +570,7 @@ class Anchor_Translate_Segment {
                 $out[] = $item;
                 continue;
             }
-            $pieces = [ [ 'text', $item['text'] ] ];
+            $pieces = self::split_addresses( $item['text'] );
             foreach ( $phrases as $phrase ) {
                 $next = [];
                 foreach ( $pieces as $piece ) {
@@ -579,7 +606,7 @@ class Anchor_Translate_Segment {
      * Nothing but email and web addresses, with any punctuation around them: there is nothing to translate,
      * and nothing that should leave the site.
      */
-    private static function is_address( string $text ): bool {
+    public static function is_address( string $text ): bool {
         if ( false === strpos( $text, '.' ) ) {
             return false;
         }

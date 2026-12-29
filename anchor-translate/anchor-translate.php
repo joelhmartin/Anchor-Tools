@@ -14,19 +14,21 @@ class Anchor_Translate_Module {
     const OPTION_KEY = 'anchor_translate_options';
     const PAGE_SLUG  = 'anchor-translate';
 
+    const DEFAULTS = [
+        'enabled'           => false,
+        'default_language'  => 'en',
+        'languages'         => "en:English\nes:Español",
+        'exclude_selectors' => '',
+        'preserve_phrases'  => '',
+    ];
+
     private $language;
     private $purger;
     private $opts = [];
 
     /** Stored settings over the defaults. */
     public static function options(): array {
-        return array_merge( [
-            'enabled'           => false,
-            'default_language'  => 'en',
-            'languages'         => "en:English\nes:Español",
-            'exclude_selectors' => '',
-            'preserve_phrases'  => '',
-        ], (array) get_option( self::OPTION_KEY, [] ) );
+        return array_merge( self::DEFAULTS, (array) get_option( self::OPTION_KEY, [] ) );
     }
 
     public function is_activated() {
@@ -66,7 +68,7 @@ class Anchor_Translate_Module {
 
     public static function load_includes(): void {
         $dir = __DIR__ . '/includes/';
-        foreach ( [ 'schema', 'named-lock', 'target-codes', 'breaker', 'phrase-store', 'spend-ledger', 'segment', 'connection', 'phrase-buyer', 'request', 'language', 'snippets', 'page-translator', 'buying-permit', 'missing-notice', 'redirects', 'public-page', 'head-signals', 'seo', 'sitemap', 'private-visit', 'memory', 'safety-net', 'response', 'cache-purger', 'legacy', 'shortcode', 'large-pages', 'settings-input', 'slug-conflicts', 'admin-actions', 'status-panel', 'admin' ] as $name ) {
+        foreach ( [ 'schema', 'named-lock', 'target-codes', 'breaker', 'phrase-store', 'spend-ledger', 'segment', 'connection', 'phrase-buyer', 'request', 'network', 'language', 'snippets', 'page-translator', 'buying-permit', 'missing-notice', 'redirects', 'public-page', 'head-signals', 'seo', 'sitemap', 'private-visit', 'memory', 'safety-net', 'response', 'cache-purger', 'legacy', 'shortcode', 'large-pages', 'settings-input', 'slug-conflicts', 'admin-actions', 'status-panel', 'admin' ] as $name ) {
             require_once $dir . 'class-' . $name . '.php';
         }
     }

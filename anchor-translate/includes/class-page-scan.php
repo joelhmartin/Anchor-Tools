@@ -8,6 +8,7 @@
 if ( ! defined( 'ABSPATH' ) ) exit;
 
 require_once __DIR__ . '/class-open-elements.php';
+require_once __DIR__ . '/class-labels.php';
 
 class Anchor_Translate_Page_Scan {
 
@@ -219,7 +220,10 @@ class Anchor_Translate_Page_Scan {
 
     private function flush(): void {
         if ( $this->run && $this->run[2] ) {
-            $this->runs[] = [ $this->run[0], $this->run[1] ];
+            [ $start, $end ] = $this->run;
+            foreach ( Anchor_Translate_Labels::split( substr( $this->html, $start, $end - $start ) ) ?? [ [ 0, $end - $start ] ] as [ $from, $to ] ) {
+                $this->runs[] = [ $start + $from, $start + $to ];
+            }
         }
         $this->run = null;
     }

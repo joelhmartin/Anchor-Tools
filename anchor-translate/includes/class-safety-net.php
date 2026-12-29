@@ -18,7 +18,7 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 class Anchor_Translate_Safety_Net {
 
     /** Headers that would be wrong on the redirect: replaced or removed while the work goes on. */
-    const REPLACED = [ 'cache-control', 'expires', 'pragma', 'last-modified', 'etag', 'location', 'content-length' ];
+    const REPLACED = [ 'cache-control', 'expires', 'pragma', 'last-modified', 'etag', 'location', 'content-length', 'vary' ];
 
     private $html;
     private $english;
@@ -56,6 +56,7 @@ class Anchor_Translate_Safety_Net {
         $this->armed = true;
         array_map( 'header_remove', self::REPLACED );
         header( 'Cache-Control: no-cache, must-revalidate, max-age=0, no-store, private' );
+        Anchor_Translate_Public_Page::refuse_every_cache();
         header( 'Location: ' . $this->english, true, Anchor_Translate_Request::is_read() ? 302 : 303 );
     }
 

@@ -11,6 +11,9 @@ class Test_Translate_Survival extends Anchor_Translate_TestCase {
 	private static $server;
 	private static $port;
 
+	/** Kinsta stores a page whatever its Cache-Control says, but never one with this. */
+	const REFUSES_EVERY_CACHE = '/^vary: \*\r?$/m';
+
 	public function set_up() {
 		global $wpdb;
 		parent::set_up();
@@ -90,6 +93,7 @@ class Test_Translate_Survival extends Anchor_Translate_TestCase {
 		[ $status, $headers, $body ] = $this->get( '/es' . $path );
 		$this->assertSame( 200, $status );
 		$this->assertStringContainsString( 'no-cache', $headers );
+		$this->assertSame( 1, preg_match( self::REFUSES_EVERY_CACHE, $headers ), $path );
 		$this->assertSame( md5( $this->get( $path )[2] ), md5( $body ), 'Complete, once, byte for byte. Got ' . strlen( $body ) . ' bytes: ' . substr( $body, 0, 200 ) );
 	}
 
@@ -123,6 +127,7 @@ class Test_Translate_Survival extends Anchor_Translate_TestCase {
 			[ $status, $headers, $body ] = $this->get( '/es' . $path );
 			$this->assertSame( $expected, $status );
 			$this->assertStringContainsString( 'no-cache', $headers, $path );
+			$this->assertSame( 1, preg_match( self::REFUSES_EVERY_CACHE, $headers ), $path );
 			$this->assertStringNotContainsString( 'hreflang', $body, $path );
 			$english = $this->get( $path )[2];
 			$block   = strpos( $english, '<!-- /anchor-translate:hreflang -->' ) + 36 - strpos( $english, '<!-- anchor-translate:hreflang -->' );
@@ -165,6 +170,7 @@ class Test_Translate_Survival extends Anchor_Translate_TestCase {
 		$this->assertStringContainsString( "\nlocation: http://example.org/no-memory/", $headers );
 		$this->assertSame( 1, substr_count( $headers, 'cache-control:' ) );
 		$this->assertStringContainsString( 'no-store', $headers );
+		$this->assertSame( 1, preg_match( self::REFUSES_EVERY_CACHE, $headers ) );
 		$this->assertStringNotContainsString( 'content-length: 5', $headers, 'The length of the page that was not sent.' );
 		$this->assertSame( '', $body );
 	}
@@ -174,6 +180,8 @@ class Test_Translate_Survival extends Anchor_Translate_TestCase {
 		$this->assertSame( 200, $status );
 		$this->assertStringContainsString( "\ncache-control: public, max-age=600", $headers );
 		$this->assertStringContainsString( "\nexpires: wed, 01 jan 2031", $headers );
+		$this->assertStringContainsString( "\nvary: x-its-own", $headers );
+		$this->assertSame( 0, preg_match( self::REFUSES_EVERY_CACHE, $headers ) );
 		$this->assertSame( 1, substr_count( $headers, 'cache-control:' ) );
 		$this->assertStringNotContainsString( 'location:', $headers );
 		$this->assertStringNotContainsString( 'content-length: 5000', $headers, 'That was the English page.' );
@@ -201,11 +209,13 @@ class Test_Translate_Survival extends Anchor_Translate_TestCase {
 		$this->assertSame( 200, $status, $path );
 		$this->assertStringContainsString( "Párrafo <b>number</b> 0 of $path", $body );
 		$this->assertStringContainsString( 'no-store', $headers, 'The signal was there.' );
+		$this->assertSame( 0, preg_match( self::REFUSES_EVERY_CACHE, $headers ), 'The host may store it as it does the English page.' );
 		return $body;
 	}
 
 	private function assert_not_bought( string $path, string $cookie = '' ): void {
-		$body = $this->get( "/es$path", 'GET', $cookie )[2];
+		[ , $headers, $body ] = $this->get( "/es$path", 'GET', $cookie );
+		$this->assertSame( 1, preg_match( self::REFUSES_EVERY_CACHE, $headers ), $path );
 		$this->assertStringNotContainsString( 'Párrafo', $body, $path );
 		$this->assertStringContainsString( "Paragraph <b>number</b> 0 of $path", $body );
 	}

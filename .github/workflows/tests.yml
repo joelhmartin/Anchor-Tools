@@ -113,3 +113,10 @@ jobs:
       - name: AJAX group
         if: always()
         run: vendor/bin/phpunit --group ajax
+
+      # Networks with sites in sub-directories. Skipped in the run above, which is a single site.
+      - name: Translate on multisite
+        if: always()
+        env:
+          WP_MULTISITE: '1'
+        run: vendor/bin/phpunit --filter Test_Translate

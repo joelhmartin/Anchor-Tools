@@ -367,13 +367,46 @@ class Test_Translate_Page extends Anchor_Translate_TestCase {
 		$this->assertSame( [], $this->google_calls() );
 	}
 
+	public function labels(): array {
+		return [
+			'a card'                     => [ '<a href="#x"><svg><path d="M0"/></svg> <span class="e">Healthcare</span> <span class="n">Anchor Your Practice</span> <span>Reviews &amp; reporting</span></a>', [ 'Healthcare', 'Anchor Your Practice', 'Reviews &amp; reporting' ] ],
+			'a contact row'              => [ '<span>Careers</span><span>Join the operators</span><span><a href="mailto:jobs@acme.com">jobs@<wbr>acme.com</a></span>', [ 'Careers', 'Join the operators' ] ],
+			'links with bars between'    => [ '<a href="#1">Terms</a> | <a href="#2">Privacy</a>', [ 'Terms', 'Privacy' ] ],
+			'bold words in a sentence'   => [ 'Get <b>Better Care</b> <a href="#1">Every Day</a>', [ 'Get <b id="1">Better Care</b> <a id="2">Every Day</a>' ] ],
+			'a heading in two styles'    => [ '<em>Growth,</em> <strong>operated by us</strong>', [ '<b id="1">Growth,</b> <b id="2">operated by us</b>' ] ],
+			'a heading word by word'     => [ '<span>Growth</span> <span>Is</span> <span>Good</span>', [ '<b id="1">Growth</b> <b id="2">Is</b> <b id="3">Good</b>' ] ],
+			'a numbered label'           => [ '<span>04</span> <span>Practice Growth</span>', [ 'Practice Growth' ] ],
+			'a number and its words'     => [ '<b>25</b> <span>years of care</span>', [ '<b id="1">25</b> <b id="2">years of care</b>' ] ],
+			'code between bold words'    => [ '<b>Run This</b> <code>npm</code> <b>Then That</b>', [ '<b id="1">Run This</b> <br id="2"> <b id="3">Then That</b>' ] ],
+		];
+	}
+
+	/** @dataProvider labels */
+	public function test_separate_labels_are_separate_sentences_and_a_sentence_stays_whole( string $html, array $sent ) {
+		$this->stub_google( static function ( $text ) {
+			return $text;
+		} );
+		$this->assertSame( "<div>$html</div>", $this->translator()->translate_fragment( "<div>$html</div>", 'es', false ) );
+		$this->assertSame( $sent, array_merge( ...array_map( static function ( $call ) {
+			return $call['q'];
+		}, $this->google_calls() ) ) );
+	}
+
+	public function test_links_around_and_between_labels_keep_the_language() {
+		$this->upper();
+		$this->assertSame(
+			'<a href="/es/about-us/"><span>HEALTH CARE</span> <span>FOR YOU</span></a> <a href="/es/contact/"><b>CONTACT</b></a>',
+			$this->translator()->translate_fragment( '<a href="/about-us/"><span>Health Care</span> <span>For You</span></a> <a href="/contact/"><b>Contact</b></a>', 'es', false )
+		);
+	}
+
 	public function test_addresses_alone_are_not_sent() {
 		$this->upper();
 		$html = '<p>info@example.com <a href="#x">www.example.com/x</a></p><p>https://example.net/a?b=1</p>'
 			. '<p title="sales@example.co.uk">example.org</p><p>(info@example.com) | example.com.</p>';
 		$this->assertSame( $html, $this->translator()->translate_fragment( $html, 'es', false ) );
 		$this->assertSame( [], $this->google_calls() );
-		$this->assertSame( '<p>WRITE TO INFO@EXAMPLE.COM</p>', $this->translator()->translate_fragment( '<p>Write to info@example.com</p>', 'es', false ) );
+		$this->assertSame( '<p>WRITE TO info@example.com</p>', $this->translator()->translate_fragment( '<p>Write to info@example.com</p>', 'es', false ) );
 		$this->assertSame( '<p>END.NEXT</p>', $this->translator()->translate_fragment( '<p>end.Next</p>', 'es', false ) );
 	}
 

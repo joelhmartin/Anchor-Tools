@@ -142,6 +142,7 @@ tests_add_filter( 'template_redirect', static function () use ( $at_page, $at_or
 		header( 'Cache-Control: public, max-age=600' );
 		header( 'Expires: Wed, 01 Jan 2031 00:00:00 GMT' );
 		header( 'Content-Length: 5000' );
+		header( 'Vary: X-Its-Own' );
 	}
 	if ( '/session-own-header/' === $_SERVER['REQUEST_URI'] ) {
 		header( 'Cache-Control: no-store, no-cache, must-revalidate' ); // The very value PHP sends.

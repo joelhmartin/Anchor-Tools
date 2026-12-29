@@ -170,6 +170,26 @@ class Test_Translate_Segment extends Anchor_Translate_TestCase {
 		$this->assertSame( 'token', $this->encode( 'token', [ 'Token' ] )->wire, 'Matching is case sensitive.' );
 	}
 
+	public function test_an_address_is_never_translated_even_with_a_break_in_it() {
+		$link    = '<a href="mailto:webforms@acme.com">webforms@<wbr>acme.com</a>';
+		$segment = $this->encode( "<span>Need a hand</span><span>$link</span>" );
+		$this->assertSame( '<b id="1">Need a hand</b><span translate="no" id="2">webforms@acme.com</span>', $segment->wire );
+		$this->assertSame( "<span>Ayuda</span><span>$link</span>", $segment->decode( '<b id="1">Ayuda</b><span translate="no" id="2">Formularios web@ acme.com</span>' ) );
+
+		$segment = $this->encode( 'Write to webforms@acme.com or see https://acme.com/free-visit.' );
+		$this->assertSame( 'Write to <span translate="no" id="1">webforms@acme.com</span> or see <span translate="no" id="2">https://acme.com/free-visit</span>.', $segment->wire );
+		$this->assertSame( 'Write to webforms@acme.com or see https://acme.com/free-visit.', $segment->decode( $segment->wire ) );
+
+		$unbalanced = $this->encode( "</i>Call webforms@<wbr>acme.com" );
+		$this->assertSame( [ 'Call' ], array_map( static function ( $run ) {
+			return $run->wire;
+		}, $unbalanced->runs() ) );
+		$this->assertSame( '</i>Llame webforms@<wbr>acme.com', $unbalanced->assemble( [ 'Call' => 'Llame' ] ) );
+
+		$this->assertFalse( $this->encode( $link )->translatable() );
+		$this->assertSame( 'Really <b id="1">...</b> yes', $this->encode( 'Really <i>...</i> yes' )->wire, 'Dots are no address.' );
+	}
+
 	public function test_text_without_letters_is_nothing_to_translate() {
 		foreach ( [ '(480) 555-1234', '<i class="fa"></i> ', '<span>24/7</span>', 'Acme Corp', '<code>abc</code>', '', "bad \xC3\x28 bytes" ] as $html ) {
 			$segment = $this->encode( $html, [ 'Acme Corp' ] );

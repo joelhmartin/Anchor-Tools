@@ -373,7 +373,7 @@ class Test_Translate_Page extends Anchor_Translate_TestCase {
 			. '<p title="sales@example.co.uk">example.org</p><p>(info@example.com) | example.com.</p>';
 		$this->assertSame( $html, $this->translator()->translate_fragment( $html, 'es', false ) );
 		$this->assertSame( [], $this->google_calls() );
-		$this->assertSame( '<p>WRITE TO INFO@EXAMPLE.COM</p>', $this->translator()->translate_fragment( '<p>Write to info@example.com</p>', 'es', false ) );
+		$this->assertSame( '<p>WRITE TO info@example.com</p>', $this->translator()->translate_fragment( '<p>Write to info@example.com</p>', 'es', false ) );
 		$this->assertSame( '<p>END.NEXT</p>', $this->translator()->translate_fragment( '<p>end.Next</p>', 'es', false ) );
 	}
 

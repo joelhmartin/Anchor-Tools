@@ -25,9 +25,8 @@ class Anchor_Translate_Phrase_Buyer {
 
     /** Seconds one page view may spend buying, all requests together. */
     const PAGE_SECONDS = 8;
-    /** Seconds for one request at most, and for connecting. */
+    /** Seconds for one request at most. */
     const REQUEST_SECONDS = 6;
-    const CONNECT_SECONDS = 2;
     /** No further request is started with less than this left: Google would be billing for an answer nobody reads. */
     const LAST_START = 2;
 
@@ -76,36 +75,32 @@ class Anchor_Translate_Phrase_Buyer {
     /**
      * @param Anchor_Translate_Segment[] $segments   Under any keys.
      * @param bool                       $cache_only Use what is stored; never call Google.
+     * @param Anchor_Translate_Segment[] $after      Under other keys: bought in the same requests, but only once all of
+     *                                               $segments has had its turn.
      * @return array{found: array<int|string,string>, missing: array, blocked: bool}
      *         found: key => decoded output. missing: keys without a translation. A segment that is not
      *         translatable() is in neither: keep the original. blocked: something to buy was refused or
      *         buying stopped (cap, breaker, lock, time, no key, unknown language, error). A string too large to
      *         ever buy is only missing, so it cannot block its page forever.
      */
-    public function translate( array $segments, string $lang, bool $cache_only ): array {
+    public function translate( array $segments, string $lang, bool $cache_only, array $after = [] ): array {
         $this->blocked  = false;
         $this->rejected = [];
         $this->have     = [];
 
-        $direct = [];
-        $pieces = [];
-        foreach ( $segments as $segment ) {
-            if ( '' !== $segment->wire ) {
-                $direct[ $segment->wire ] = $segment;
-                continue;
-            }
-            foreach ( $segment->runs() as $run ) {
-                $pieces[ $run->wire ] = $run;
-            }
-        }
+        [ $direct, $pieces ]             = self::to_buy( $segments );
+        [ $direct_after, $pieces_after ] = self::to_buy( $after );
+        $wanted                          = $direct + $pieces + $direct_after + $pieces_after;
 
-        $this->have = $this->stored( $direct + $pieces, $lang );
+        $this->have = $this->stored( $wanted, $lang );
+        $rejected   = $this->rejected;
         try {
             // Sentences rejected earlier come first: that finishes what was already paid for.
             $this->fall_back( array_intersect_key( $direct, $this->rejected ), $lang, $cache_only );
             if ( ! $cache_only ) {
-                $this->buy( array_diff_key( $direct + $pieces, $this->have, $this->rejected ), $lang );
+                $this->buy( array_diff_key( $wanted, $this->have, $this->rejected ), $lang );
             }
+            $this->fall_back( array_diff_key( array_intersect_key( $direct_after, $rejected ), $direct ), $lang, $cache_only );
         } finally {
             $this->end_attempt();
         }
@@ -113,7 +108,7 @@ class Anchor_Translate_Phrase_Buyer {
 
         $found   = [];
         $missing = [];
-        foreach ( $segments as $key => $segment ) {
+        foreach ( $segments + $after as $key => $segment ) {
             Anchor_Translate_Memory::check();
             if ( ! $segment->translatable() ) {
                 continue;
@@ -129,6 +124,22 @@ class Anchor_Translate_Phrase_Buyer {
         }
 
         return [ 'found' => $found, 'missing' => $missing, 'blocked' => $this->blocked ];
+    }
+
+    /** @return array [ wire => sentence bought whole, wire => text run of a sentence that cannot be ]. */
+    private static function to_buy( array $segments ): array {
+        $direct = [];
+        $pieces = [];
+        foreach ( $segments as $segment ) {
+            if ( '' !== $segment->wire ) {
+                $direct[ $segment->wire ] = $segment;
+                continue;
+            }
+            foreach ( $segment->runs() as $run ) {
+                $pieces[ $run->wire ] = $run;
+            }
+        }
+        return [ $direct, $pieces ];
     }
 
     /**
@@ -399,7 +410,7 @@ class Anchor_Translate_Phrase_Buyer {
     }
 
     /**
-     * Reserve, send, and refund when Google did not bill (a 4xx).
+     * Reserve, send, and refund when Google did not bill: a 4xx, or no connection to it.
      *
      * @return string[]|WP_Error Translations in the order of $texts.
      */
@@ -414,21 +425,19 @@ class Anchor_Translate_Phrase_Buyer {
         }
 
         $started = microtime( true );
-        add_action( 'requests-requests.before_request', [ __CLASS__, 'limit_connecting' ], 10, 5 );
-        $response = wp_remote_post( self::ENDPOINT, [
+        [ $response, $unsent ] = Anchor_Translate_Connection::post( self::ENDPOINT, [
             'timeout'     => min( (float) self::REQUEST_SECONDS, max( 1.0, $this->time_left() ) ),
             'redirection' => 0,
             // In a header, not the URL, so it cannot show up in an error message or an access log.
             'headers'     => [ 'Content-Type' => 'application/json', 'X-Goog-Api-Key' => $key ],
             'body'        => $this->body( $texts, $target ),
         ] );
-        remove_action( 'requests-requests.before_request', [ __CLASS__, 'limit_connecting' ] );
         $this->longest = max( $this->longest, microtime( true ) - $started );
         $status = is_wp_error( $response ) ? 0 : (int) wp_remote_retrieve_response_code( $response );
         self::log( 'translate:request', [ 'strings' => count( $texts ), 'characters' => $chars, 'status' => $status ] );
 
         // Anything else that went wrong, a request given up on included, may have been billed: it stays counted.
-        if ( $status >= 400 && $status < 500 ) {
+        if ( $unsent || ( $status >= 400 && $status < 500 ) ) {
             Anchor_Translate_Spend_Ledger::refund( $chars, $bucket );
         }
         if ( is_wp_error( $response ) ) {
@@ -451,11 +460,6 @@ class Anchor_Translate_Phrase_Buyer {
         return count( $out ) === count( $texts ) && count( $rows ) === count( $texts )
             ? $out
             : self::failure( 'bad_response', '', $key );
-    }
-
-    /** WordPress has no setting for this; without it a connection may take 10 seconds to fail. */
-    public static function limit_connecting( &$url, &$headers, &$data, &$type, &$options ): void {
-        $options['connect_timeout'] = self::CONNECT_SECONDS;
     }
 
     /**

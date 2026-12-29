@@ -64,33 +64,60 @@ class Anchor_Translate_Seo {
      * absolute URLs.
      */
     public function print_hreflang(): void {
-        // A code Google does not know has no translated pages to offer.
-        $others = array_filter( $this->language->get_non_default_codes(), [ Anchor_Translate_Target_Codes::class, 'canonical' ] );
-        $codes  = array_unique( array_merge( [ $this->language->get_default() ], $others ) );
-        $url    = count( $codes ) < 2 ? null : $this->indexable_url();
+        $url = $this->offered_codes() ? $this->indexable_url() : null;
         if ( null === $url ) {
             return;
         }
-        $urls = [];
-        foreach ( $codes as $code ) {
-            $urls[ self::hreflang_code( $code ) ] = $this->language->localize_url( $url, $code, '', true );
-        }
-        $urls['x-default'] = $this->language->localize_url( $url, $this->language->get_default(), '', true );
-
         echo self::OPEN; // phpcs:ignore WordPress.Security.EscapeOutput -- a constant.
-        foreach ( $urls as $code => $href ) {
+        foreach ( $this->alternates( $url ) as $code => $href ) {
             printf( '<link rel="alternate" hreflang="%s" href="%s" />' . "\n", esc_attr( $code ), esc_url( $href ) );
         }
         echo self::CLOSE; // phpcs:ignore WordPress.Security.EscapeOutput
     }
 
     /**
+     * Languages whose pages may be offered to search engines, the site's own not included. None while another
+     * plugin looks after translations. A code Google does not know has no translated pages to offer.
+     *
+     * @return string[]
+     */
+    public function offered_codes(): array {
+        return $this->another_translator() ? [] : array_values( array_filter( $this->language->get_non_default_codes(), [ Anchor_Translate_Target_Codes::class, 'canonical' ] ) );
+    }
+
+    /** @return string[] hreflang code => address of this page: every language, then x-default. */
+    public function alternates( string $url ): array {
+        $urls = [];
+        foreach ( array_merge( [ $this->language->get_default() ], $this->offered_codes() ) as $code ) {
+            $urls[ self::hreflang_code( $code ) ] = $this->language->localize_url( $url, $code, '', true );
+        }
+        $urls['x-default'] = $this->language->localize_url( $url, $this->language->get_default(), '', true );
+        return $urls;
+    }
+
+    /** Whether every query arg only says which content this is. Content named by ?cat= and the like is never translated anew. */
+    public static function names_public_content( string $url ): bool {
+        parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $args );
+        foreach ( $args as $name => $value ) {
+            if ( ! Anchor_Translate_Public_Page::is_content_arg( $name, $value ) ) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Whatever the scheme or final slash. */
+    public static function is_same_page( string $one, string $other ): bool {
+        return self::identity( $one ) === self::identity( $other );
+    }
+
+    /**
      * The address of this page, if it is one to offer to search engines: public content that can be translated,
-     * not marked noindex, not canonicalised to another page, and not looked after by another translation plugin.
+     * not marked noindex and not canonicalised to another page.
      */
     private function indexable_url(): ?string {
         if ( is_404() || is_search() || is_feed() || is_preview() || is_embed() || is_customize_preview()
-            || Anchor_Translate_Redirects::is_visitor_page() || $this->another_translator()
+            || Anchor_Translate_Redirects::is_visitor_page()
             || ! $this->public_page->may_be_bought( $this->headers() )
             || $this->signals->noindex() || self::header_says_noindex( $this->headers() ) ) {
             return null;
@@ -100,12 +127,8 @@ class Anchor_Translate_Seo {
         if ( null === $url || self::path( $url ) !== self::path( Anchor_Translate_Request::url() ) ) {
             return null;
         }
-        // Content named by ?cat= and the like is never translated anew.
-        parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $args );
-        foreach ( $args as $name => $value ) {
-            if ( ! Anchor_Translate_Public_Page::is_content_arg( $name, $value ) ) {
-                return null;
-            }
+        if ( ! self::names_public_content( $url ) ) {
+            return null;
         }
 
         $declared = $this->signals->canonicals();
@@ -115,7 +138,7 @@ class Anchor_Translate_Seo {
         }
         foreach ( $declared as $canonical ) {
             $canonical = self::absolute( $canonical );
-            if ( self::identity( $canonical ) !== self::identity( $url ) ) {
+            if ( ! self::is_same_page( $canonical, $url ) ) {
                 return null;
             }
             $url = $canonical; // Ours, spelled the way the page itself spells it.
@@ -262,7 +285,7 @@ class Anchor_Translate_Seo {
             return true;
         }
         foreach ( $canonicals as $canonical ) {
-            if ( '' !== $canonical && self::identity( self::absolute( $canonical ) ) !== self::identity( (string) $english ) ) {
+            if ( '' !== $canonical && ! self::is_same_page( self::absolute( $canonical ), (string) $english ) ) {
                 return true;
             }
         }

@@ -1213,6 +1213,21 @@ class Anchor_Universal_Popups_Module {
                 }
             }
 
+            $popup_style = $m['popup_style'] ?: 'modal';
+            $entrance = in_array($m['entrance_effect'], ['none', 'fade', 'zoom', 'slide-up'], true) ? $m['entrance_effect'] : 'zoom';
+
+            /**
+             * HTML that reaches the visitor as JSON inside a script. Must be handed on unchanged: Anchor Translate only
+             * notes it here and translates it in the finished page.
+             *
+             * @param string $html
+             * @param string $module 'universal_popups' or 'mega_menu'.
+             * @param string[] $wrappers Classes of the elements the module's script will put around the HTML. They are not
+             *                           on the page yet, but someone may have excluded one of them from translation.
+             */
+            $wrappers = self::wrapper_classes($mode, $popup_style, $entrance);
+            $snippet_html = static function ($html) use ($wrappers) { return apply_filters('anchor_tools_snippet_html', $html, 'universal_popups', $wrappers); };
+
             $items[] = [
                 'id' => (int)$p->ID,
                 'title' => $p->post_title,
@@ -1225,7 +1240,7 @@ class Anchor_Universal_Popups_Module {
                 'video_duration' => $video_duration,
                 'video_channel' => $video_channel,
                 'aspect_ratio' => $aspect_ratio,
-                'popup_style' => $m['popup_style'] ?: 'modal',
+                'popup_style' => $popup_style,
                 'modal_max_width' => $m['modal_max_width'],
                 'theater_max_width' => $m['theater_max_width'],
                 'theater_max_height' => $m['theater_max_height'],
@@ -1233,10 +1248,10 @@ class Anchor_Universal_Popups_Module {
                 'lock_scroll' => ($m['lock_scroll'] === '0' ? '0' : '1'),
                 'autoplay' => ($m['autoplay'] === '1'),
                 'video_end' => in_array($m['video_end'], ['hold', 'close'], true) ? $m['video_end'] : 'default',
-                'entrance_effect' => in_array($m['entrance_effect'], ['none', 'fade', 'zoom', 'slide-up'], true) ? $m['entrance_effect'] : 'zoom',
+                'entrance_effect' => $entrance,
                 'close_color' => $m['close_color'],
-                'html' => do_shortcode( $m['html'] ), // HTML supports embedded shortcodes
-                'shortcode_content' => $rendered_shortcode, // legacy pre-rendered shortcode content
+                'html' => $snippet_html( do_shortcode( $m['html'] ) ), // HTML supports embedded shortcodes
+                'shortcode_content' => $snippet_html( $rendered_shortcode ), // legacy pre-rendered shortcode content
                 'css' => $m['css'],
                 'js' => $m['js'],
                 'trigger' => [
@@ -1261,6 +1276,15 @@ class Anchor_Universal_Popups_Module {
             ];
         }
         return $items;
+    }
+
+    /** Classes that assets/frontend.js puts around a popup's HTML, outermost first: keep in step with buildModalShell() and attach(). */
+    private static function wrapper_classes($mode, $popup_style, $entrance){
+        $outer = ['up-modal', 'up-style-' . $popup_style];
+        if ($entrance !== 'none' && in_array($popup_style, ['modal', 'theater'], true)) {
+            $outer[] = 'up-enter-' . $entrance;
+        }
+        return array_merge($outer, $mode === 'video' ? ['up-modal__dialog', 'up-video-after'] : ['up-content-wrap', 'up-content__inner']);
     }
 
     private function get_renderable_popup($post_id){

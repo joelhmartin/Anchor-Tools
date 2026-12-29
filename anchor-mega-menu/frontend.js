@@ -1,6 +1,7 @@
 (function(){
   if(!window.MM_SNIPPETS || !Array.isArray(MM_SNIPPETS)) return;
 
+  // The classes around the menu's HTML are also listed in wrapper_classes() in the module's PHP.
   function createPanel(sn){
     var panel = document.createElement('div');
     panel.className = 'mm-panel mm-anim-'+sn.settings.animation;

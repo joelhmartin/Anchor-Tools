@@ -27,10 +27,14 @@ class Anchor_Translate_Memory {
     /** @var int|null Stop above this many bytes; null when there is no limit or nothing is running. */
     private static $ceiling = null;
 
-    /** Whether a page of this markup can be translated with the memory that is left. */
-    public static function fits( string $html ): bool {
+    /**
+     * Whether a page of this markup can be translated with the memory that is left.
+     *
+     * @param string[] $more Pieces of HTML to translate along with it.
+     */
+    public static function fits( string $html, array $more = [] ): bool {
         $limit = self::limit();
-        return null === $limit || self::needs( $html ) + self::reserve( $html ) < $limit - memory_get_usage();
+        return null === $limit || self::needs( $html ) + array_sum( array_map( [ __CLASS__, 'needs' ], $more ) ) + self::reserve( $html ) < $limit - memory_get_usage();
     }
 
     public static function needs( string $html ): int {

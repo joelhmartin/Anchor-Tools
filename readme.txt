@@ -24,6 +24,12 @@ Usage:
 
 == Changelog ==
 
+= 3.56.0 =
+* Translate: translated pages are listed in their own sitemap (/anchor-translate-sitemap.xml), which robots.txt points to. Private, noindex, cart, checkout and account pages are left out.
+* Translate: popups and mega menus are translated with the page, within the same spending limits.
+* Translate: fixed cases where text excluded from translation was still sent to Google when the page's HTML was broken.
+* Translate: failed attempts to reach Google no longer use up the daily limit.
+
 = 3.55.0 =
 * Translate: rebuilt. Each language has its own addresses (/es/about/) that search engines can index, and translations follow the English page, so only the English page is ever edited. Only new or changed text is sent to Google.
 * Translate: spending limits (20,000 characters a day after a one-time 300,000), with usage, cost and problems shown on the settings screen.

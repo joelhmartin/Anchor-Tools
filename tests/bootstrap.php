@@ -35,6 +35,10 @@ if ( ! file_exists( $_functions ) ) {
 // Give access to tests_add_filter().
 require_once $_functions;
 
+// The test library lifts PHP's limit, which would make this one unlimited too. Finite, as on a real site, for the tests
+// that set a limit themselves; without one wp_raise_memory_limit() has nothing to raise.
+define( 'WP_MAX_MEMORY_LIMIT', '512M' );
+
 /**
  * Make WooCommerce available, then load the Anchor Tools plugin.
  *

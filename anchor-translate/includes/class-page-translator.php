@@ -13,6 +13,7 @@ require_once __DIR__ . '/class-request.php';
 require_once __DIR__ . '/class-html-reader.php';
 require_once __DIR__ . '/class-page-scan.php';
 require_once __DIR__ . '/class-memory.php';
+require_once __DIR__ . '/class-snippets.php';
 
 class Anchor_Translate_Page_Translator {
 
@@ -30,6 +31,8 @@ class Anchor_Translate_Page_Translator {
 
     /**
      * @param bool $cache_only Use stored translations only; never call Google.
+     * @param Anchor_Translate_Snippets|null $snippets HTML inside the page's scripts to translate with it. It is bought
+     *         after the page's own text and has no part in stored_share: it shows only when someone opens it.
      * @return array{html: string, missing: int, total: int, stored_share: float, blocked: bool, failed: bool, too_large?: bool}
      *         total: pieces with something to translate. missing: those left in the original language.
      *         stored_share: how much of the page's text is translated, 0 to 1, by characters of the original. Counting
@@ -37,7 +40,7 @@ class Anchor_Translate_Page_Translator {
      *         blocked: buying them was refused or failed. Missing without blocked is a normal, final state.
      *         failed: something broke, or the page is too large for the memory there is: it is as it came.
      */
-    public function translate( string $html, string $lang, bool $cache_only ): array {
+    public function translate( string $html, string $lang, bool $cache_only, ?Anchor_Translate_Snippets $snippets = null ): array {
         $unchanged = [ 'html' => $html, 'missing' => 0, 'total' => 0, 'stored_share' => 1.0, 'blocked' => false, 'failed' => false ];
         if ( '' === $html || ! $this->language->is_enabled( $lang ) || ! class_exists( 'Anchor_Translate_Html_Reader', false ) ) {
             return $unchanged;
@@ -47,8 +50,14 @@ class Anchor_Translate_Page_Translator {
             if ( ! Anchor_Translate_Memory::fits( $html ) ) {
                 throw new Anchor_Translate_Too_Large( 'Not enough memory to translate this page.' );
             }
-            return Anchor_Translate_Memory::guard( $html, function () use ( $html, $lang, $cache_only ) {
-                $page = $this->rebuild( $html, $lang, $cache_only );
+            if ( $snippets ) {
+                $snippets->exclude( $this->excluded()[0] );
+            }
+            if ( $snippets && ! Anchor_Translate_Memory::fits( $html, $snippets->all() ) ) {
+                $snippets = null; // The page can still be done without them.
+            }
+            return Anchor_Translate_Memory::guard( $html, function () use ( $html, $lang, $cache_only, $snippets ) {
+                $page = $this->rebuild( $html, $lang, $cache_only, $snippets );
                 Anchor_Translate_Memory::check( 4 * strlen( $page['html'] ) ); // Its head is still to be adapted, and then it is sent.
                 return $page;
             } );
@@ -60,23 +69,31 @@ class Anchor_Translate_Page_Translator {
         }
     }
 
-    /** A piece of HTML without html, head or body: a popup, a menu. */
+    /** A piece of HTML without html, head or body. (Popups and menus go with their page: see translate().) */
     public function translate_fragment( string $html, string $lang, bool $cache_only ): string {
         return $this->translate( $html, $lang, $cache_only )['html'];
     }
 
-    private function rebuild( string $html, string $lang, bool $cache_only ): array {
+    private function rebuild( string $html, string $lang, bool $cache_only, ?Anchor_Translate_Snippets $snippets ): array {
         $scan = $this->scan( $html, $lang );
 
-        [ $segments, $marks ] = $this->segments( $html, $scan );
-        $bought   = $segments
-            ? $this->buyer->translate( $segments, $lang, $cache_only )
+        [ $own, $marks ] = $this->segments( $html, $scan );
+        $places   = $snippets ? $snippets->find( $html, $scan->scripts ) : [];
+        $pieces   = $places ? $this->read_snippets( $snippets, array_column( $places, 2, 2 ), $lang ) : [];
+        $others   = [];
+        foreach ( $pieces as $id => $piece ) {
+            foreach ( $piece['segments'] as $key => $segment ) {
+                $others[ $id . ':' . $key ] = $segment;
+            }
+        }
+        $bought = $own || $others
+            ? $this->buyer->translate( $own, $lang, $cache_only, $others )
             : [ 'found' => [], 'missing' => [], 'blocked' => false ];
 
-        $missing = self::characters( $segments, $bought['missing'] );
-        $all     = $missing + self::characters( $segments, array_keys( $bought['found'] ) );
+        $missing = self::characters( $own, $bought['missing'] );
+        $all     = $missing + self::characters( $own, array_keys( $bought['found'] ) );
 
-        $out = $this->splice( $html, $scan, $bought['found'], $marks, $lang );
+        $out = $this->splice( $html, $scan, $bought['found'], $marks, $lang, $this->rewrite_snippets( $pieces, $places, $bought['found'], $lang ) );
 
         return [
             'html'    => '' === $out ? $html : $out,
@@ -88,16 +105,67 @@ class Anchor_Translate_Page_Translator {
         ];
     }
 
+    /**
+     * @param array $ids Keys: the ones on this page.
+     * @return array id => [ html, scan, segments, marks ]. One that cannot be read is left out: it stays as it is.
+     */
+    private function read_snippets( Anchor_Translate_Snippets $snippets, array $ids, string $lang ): array {
+        $pieces = [];
+        foreach ( array_intersect_key( $snippets->all(), $ids ) as $id => $html ) {
+            try {
+                $scan                 = $this->scan( $html, $lang );
+                [ $segments, $marks ] = $snippets->is_excluded( $id ) ? [ [], [] ] : $this->segments( $html, $scan ); // Links in excluded parts still keep the language.
+                $pieces[ $id ]        = compact( 'html', 'scan', 'segments', 'marks' );
+            } catch ( Anchor_Translate_Too_Large $e ) {
+                throw $e;
+            } catch ( Throwable $e ) {
+                continue;
+            }
+        }
+        return $pieces;
+    }
+
+    /** @return array [ start, end, new JSON string ] for each place in the page that carries a snippet. */
+    private function rewrite_snippets( array $pieces, array $places, array $found, string $lang ): array {
+        $json = [];
+        foreach ( $pieces as $id => $piece ) {
+            $own = [];
+            foreach ( $piece['segments'] as $key => $segment ) {
+                if ( isset( $found[ $id . ':' . $key ] ) ) {
+                    $own[ $key ] = $found[ $id . ':' . $key ];
+                }
+            }
+            try {
+                $out = $this->splice( $piece['html'], $piece['scan'], $own, $piece['marks'], $lang );
+            } catch ( Anchor_Translate_Too_Large $e ) {
+                throw $e;
+            } catch ( Throwable $e ) {
+                continue;
+            }
+            if ( '' !== $out && $out !== $piece['html'] ) {
+                $json[ $id ] = Anchor_Translate_Snippets::encode( $out );
+            }
+        }
+        $changes = [];
+        foreach ( $places as [ $start, $end, $id ] ) {
+            if ( isset( $json[ $id ] ) ) {
+                $changes[] = [ $start, $end, $json[ $id ] ];
+            }
+        }
+        return $changes;
+    }
+
     /** @param Anchor_Translate_Segment[] $segments */
     private static function characters( array $segments, array $keys ): int {
         $sum = 0;
         foreach ( $keys as $key ) {
-            $sum += $segments[ $key ]->characters();
+            $sum += isset( $segments[ $key ] ) ? $segments[ $key ]->characters() : 0;
         }
         return $sum;
     }
 
-    private function scan( string $html, string $lang ): Anchor_Translate_Page_Scan {
+    /** @return array [ class names, ids ] the owner excluded. */
+    private function excluded(): array {
         $classes = [];
         $ids     = [ 'wpadminbar' ]; // Staff tools, in the language staff use.
         foreach ( self::lines( $this->options['exclude_selectors'] ?? '' ) as $selector ) {
@@ -107,6 +175,11 @@ class Anchor_Translate_Page_Translator {
                 $ids[] = substr( $selector, 1 );
             }
         }
+        return [ $classes, $ids ];
+    }
+
+    private function scan( string $html, string $lang ): Anchor_Translate_Page_Scan {
+        [ $classes, $ids ] = $this->excluded();
 
         $seen     = [];
         $localize = function ( string $url, string $base ) use ( $lang, &$seen ) {
@@ -184,8 +257,12 @@ class Anchor_Translate_Page_Translator {
         }
     }
 
-    /** Put translations and changed tags into the original bytes. */
-    private function splice( string $html, Anchor_Translate_Page_Scan $scan, array $found, array $marks, string $lang ): string {
+    /**
+     * Put translations and changed tags into the original bytes.
+     *
+     * @param array $more Further changes, none of them inside a sentence or a tag: [ start, end, replacement ].
+     */
+    private function splice( string $html, Anchor_Translate_Page_Scan $scan, array $found, array $marks, string $lang, array $more = [] ): string {
         $tags = $scan->tags;
         foreach ( $scan->attributes as $i => [ $start, $name, $value ] ) {
             if ( isset( $found[ 'attribute' . $i ] ) && $found[ 'attribute' . $i ] !== $value ) {
@@ -240,7 +317,7 @@ class Anchor_Translate_Page_Translator {
         }
 
         $sentences = self::sentences( $html, $scan->runs, $found, $marks, $edits );
-        return self::join( $html, array_merge( $texts, array_values( $options ), $sentences, array_values( $edits ) ) );
+        return self::join( $html, array_merge( $texts, array_values( $options ), $sentences, array_values( $edits ), $more ) );
     }
 
     /**

@@ -117,6 +117,9 @@ class Anchor_Translate_Public_Page {
          * callback: PHP replaces the header before anyone can see it. The same goes for two callbacks with no look
          * at the headers between them; see __construct() for when that is.
          *
+         * It is about the page being shown. The sitemap lists pages without showing them, so it cannot ask: use
+         * anchor_translate_sitemap_includes_post for that.
+         *
          * @param bool $personal Default false.
          */
         return ! apply_filters( 'anchor_translate_is_personal', false );

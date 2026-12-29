@@ -56,6 +56,7 @@ jobs:
                      --exclude='.minifyignore' \
                      --exclude='.gitignore' \
                      --exclude='*.md' \
+                     --exclude='/anchor-tools*.zip' \
                      ./ "$stage/"
 
             (cd "$stage_parent" && zip -rq "$GITHUB_WORKSPACE/$zip_name" "$package_dir")

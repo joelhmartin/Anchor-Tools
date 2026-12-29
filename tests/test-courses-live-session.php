@@ -347,7 +347,9 @@ class Test_Courses_Live_Session extends Anchor_Courses_TestCase {
 
 		$this->assertStringNotContainsString( 'Join the livestream', $html );
 		$this->assertStringContainsString( 'Finish the earlier lessons in', $html );
-		$this->assertStringContainsString( str_replace( '&#038;', '&amp;', esc_url( \Anchor\Courses\Frontend\Access::lesson_url( $prework, $this->course ) ) ), $html ); // wp_kses_post() normalises the entity.
+		// Decoded: how wp_kses_post() writes the "&" depends on the WordPress version.
+		$notice = html_entity_decode( substr( $html, strpos( $html, 'Finish the earlier lessons in' ) ), ENT_QUOTES | ENT_HTML5 );
+		$this->assertStringContainsString( 'href="' . \Anchor\Courses\Frontend\Access::lesson_url( $prework, $this->course ) . '"', $notice );
 
 		$this->courses()->progress->complete_lesson( $this->user, $this->course, $prework );
 		Events::flush();

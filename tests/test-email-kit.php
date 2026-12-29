@@ -34,7 +34,10 @@ class Test_Email_Kit extends WP_UnitTestCase {
 		$out  = Anchor_Email_Sanitizer::body( $html );
 		$this->assertStringContainsString( '<table role="presentation" style="width:100%">', $out );
 		$this->assertStringContainsString( '<a href="https://x.com" style="color:blue">', $out );
-		$this->assertStringContainsString( '<img src="https://x.com/a.png" alt="a" width="10"', $out );
+		// WordPress 7.2 puts attributes in alphabetical order.
+		$img = new WP_HTML_Tag_Processor( $out );
+		$this->assertTrue( $img->next_tag( 'img' ) );
+		$this->assertSame( [ 'https://x.com/a.png', 'a', '10' ], array_map( [ $img, 'get_attribute' ], [ 'src', 'alt', 'width' ] ) );
 		$this->assertStringNotContainsString( '<script', $out );
 		$this->assertStringNotContainsString( '<form', $out );
 		$this->assertStringNotContainsString( '<input', $out );

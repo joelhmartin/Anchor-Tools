@@ -34,7 +34,8 @@ class Test_Announcements_Editor extends Anchor_Announcements_TestCase {
 			'audience'  => wp_json_encode( [ 'groups' => [ [ 'conditions' => [ [ 'type' => 'nope' ], [ 'type' => 'user_role', 'params' => [ 'roles' => [ 'subscriber' ] ] ] ] ] ] ] ),
 		] );
 		$this->assertSame( 'Hi {first_name}', get_post_meta( $id, PT::META_SUBJECT, true ) );
-		$this->assertSame( '<p>Hi</p>bad()', get_post_meta( $id, PT::META_BODY, true ) );
+		// WordPress before 7.2 leaves a script's code behind as plain text.
+		$this->assertContains( get_post_meta( $id, PT::META_BODY, true ), [ '<p>Hi</p>', '<p>Hi</p>bad()' ] );
 		$saved = json_decode( get_post_meta( $id, PT::META_AUDIENCE, true ), true );
 		$this->assertSame( [ 'nope', 'user_role' ], array_column( $saved['groups'][0]['conditions'], 'type' ) );
 	}

@@ -292,7 +292,13 @@ class Test_Agreements_Checkout extends WP_UnitTestCase {
 		( new Checkout() )->validate( [], $errors );
 		$this->assertContains( 'anchor_agreements_unsigned', $errors->get_error_codes() );
 
-		// Even if validation were bypassed, create_order() comes back as a checkout error.
+		// Even if validation were bypassed, create_order() comes back as an error. WooCommerce 11.4 refuses this one
+		// itself, as a repeat of the paid order.
+		$this->assertWPError( $this->create_order() );
+		$this->assertSame( $a, ( new SignatureRepository() )->get( $sig )['order_id'] );
+
+		// With the paid order gone from the session only our own check is left.
+		WC()->session->set( 'order_awaiting_payment', null );
 		$b = $this->create_order();
 		$this->assertWPError( $b );
 		$this->assertSame( 'checkout-error', $b->get_error_code() );
